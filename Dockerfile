@@ -6,12 +6,9 @@ RUN npm install -g bun@1.3.11 && bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM node:26.13.1-trixie-slim
-RUN apt-get update \
- && apt-get upgrade -y \
- && apt-get install -y --no-install-recommends chromium-headless-shell poppler-utils fonts-dejavu-core fonts-noto-core fonts-noto-cjk tini \
- && rm -rf /var/lib/apt/lists/* \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+FROM ghcr.io/dorskfr/base-node:26@sha256:71d9cc8ce74eaaf84d8fd7839ffe0484cedff3fc0b23af25face77927883c5f5
+RUN apk upgrade --no-cache \
+ && apk add --no-cache chromium-headless-shell poppler-utils font-dejavu font-noto font-noto-cjk tini \
  && chromium-headless-shell --version && pdftoppm -v
 WORKDIR /app
 COPY server/*.ts server/
@@ -24,5 +21,5 @@ ENV NODE_ENV=production \
     HOME=/tmp
 USER 101:101
 EXPOSE 8081
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "server/main.ts"]
