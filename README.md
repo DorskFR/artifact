@@ -36,10 +36,10 @@ text) or `pdftoppm` (PDFs), fetched through nginx at `ARTIFACT_ORIGIN`, and cach
 ## Development
 
 ```sh
-bun install
-ARTIFACT_ROOT=./tmp/data/a ARTIFACT_CACHE=./tmp/cache ARTIFACT_ORIGIN=http://127.0.0.1:8080 bun run dev:server
-bun run dev     # vite on :5173, proxies /_api to :8081 and /a to nginx on :8080
-bun run check   # typecheck + lint + tests
+npm install
+ARTIFACT_ROOT=./tmp/data/a ARTIFACT_CACHE=./tmp/cache ARTIFACT_ORIGIN=http://127.0.0.1:8080 npm run dev:server
+npm run dev     # vite on :5173, proxies /_api to :8081 and /a to nginx on :8080
+npm run check   # typecheck + lint + tests
 ```
 
 Releases: bump `version` in `package.json`, tag `v<version>`; CI pushes
