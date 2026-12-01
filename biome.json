@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/bun.lock", "!**/*.svelte"]
+    "includes": ["**", "!**/node_modules", "!**/dist", "!**/package-lock.json", "!**/*.svelte"]
   },
   "formatter": {
     "enabled": true,
