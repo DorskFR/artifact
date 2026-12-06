@@ -12,6 +12,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type Clock, systemClock } from './clock.ts';
+import { errorText, type Log, log } from './log.ts';
 import type { ArtifactSummary } from './types.ts';
 
 export type Runner = (cmd: string, args: string[], timeoutMs: number) => Promise<void>;
@@ -25,6 +27,8 @@ export interface ThumbConfig {
   timeoutMs?: number;
   retryMs?: number;
   run?: Runner;
+  now?: Clock;
+  log?: Log;
 }
 
 export const runProcess: Runner = (cmd, args, timeoutMs) =>
@@ -73,6 +77,8 @@ export class Thumbnailer {
       timeoutMs: cfg.timeoutMs ?? 30_000,
       retryMs: cfg.retryMs ?? 3_600_000,
       run: cfg.run ?? runProcess,
+      now: cfg.now ?? systemClock,
+      log: cfg.log ?? log,
     };
   }
 
@@ -88,7 +94,7 @@ export class Thumbnailer {
     const st = await stat(join(this.#cfg.cacheDir, `${a.id}.${a.updated}.fail`)).catch(
       () => undefined,
     );
-    return !!st && Date.now() - st.mtimeMs < this.#cfg.retryMs;
+    return !!st && this.#cfg.now() - st.mtimeMs < this.#cfg.retryMs;
   }
 
   get(a: ArtifactSummary): Promise<string | undefined> {
@@ -157,7 +163,7 @@ export class Thumbnailer {
       await this.#prune(a.id, `${key}.${ext}`);
       return dest;
     } catch (err) {
-      console.error(`thumbnail ${a.id} failed:`, err instanceof Error ? err.message : err);
+      this.#cfg.log('warn', 'thumbnail failed', { id: a.id, error: errorText(err) });
       await writeFile(join(cacheDir, `${key}.fail`), String(err));
       await this.#prune(a.id, `${key}.fail`);
       return undefined;

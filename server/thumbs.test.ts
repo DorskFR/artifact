@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -32,9 +32,14 @@ const fakeRun =
     await writeFile(out, 'img');
   };
 
+let logged: string[];
+let now: number;
+
 const make = (run: Runner, retryMs?: number) =>
   new Thumbnailer({
     retryMs,
+    now: () => now,
+    log: (level, msg) => logged.push(`${level} ${msg}`),
     root: join(dir, 'a'),
     cacheDir: join(dir, 'cache'),
     origin: 'http://nginx:8080',
@@ -47,6 +52,8 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'thumbs-'));
   await mkdir(join(dir, 'a', ID), { recursive: true });
   calls = [];
+  logged = [];
+  now = Date.UTC(2026, 0, 1);
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -102,8 +109,14 @@ describe('Thumbnailer', () => {
 
 describe('retries', () => {
   it('retries a failure once the marker expires', async () => {
-    expect(await make(fakeRun(true)).get(summary())).toBeUndefined();
-    expect(await make(fakeRun(), 0).get(summary())).toBe(join(dir, 'cache', `${ID}.10.webp`));
+    expect(await make(fakeRun(true), 1000).get(summary())).toBeUndefined();
+    expect(logged).toEqual(['warn thumbnail failed']);
+    const marked = (await stat(join(dir, 'cache', `${ID}.10.fail`))).mtimeMs;
+    now = marked + 999;
+    expect(await make(fakeRun(), 1000).get(summary())).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    now = marked + 1000;
+    expect(await make(fakeRun(), 1000).get(summary())).toBe(join(dir, 'cache', `${ID}.10.webp`));
     expect(await readdir(join(dir, 'cache'))).toEqual([`${ID}.10.webp`]);
   });
 });

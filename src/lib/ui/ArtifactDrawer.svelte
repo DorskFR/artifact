@@ -18,9 +18,10 @@
     fileUrl,
     formatBytes,
     KIND_ICON,
-    KIND_LABEL,
+    kindLabel,
     thumbUrl,
   } from '../view.ts';
+  import { m } from '../paraglide/messages.js';
 
   let { summary, onclose }: { summary: ArtifactSummary | undefined; onclose: () => void } =
     $props();
@@ -64,27 +65,27 @@
         />
       </a>
       <div class="actions">
-        <Button variant="primary" as="a" href={entryUrl(summary)} target="_blank" rel="noopener">Open</Button>
-        <CopyButton text={link} label="Copy link" showLabel />
+        <Button variant="primary" as="a" href={entryUrl(summary)} target="_blank" rel="noopener">{m.drawer_open()}</Button>
+        <CopyButton text={link} label={m.drawer_copy_link()} showLabel />
       </div>
       <dl class="facts">
-        <dt>Kind</dt>
-        <dd><Badge size="sm" icon={KIND_ICON[summary.kind]}>{KIND_LABEL[summary.kind]}</Badge></dd>
-        <dt>Uploaded</dt>
+        <dt>{m.fact_kind()}</dt>
+        <dd><Badge size="sm" icon={KIND_ICON[summary.kind]}>{kindLabel(summary.kind)}</Badge></dd>
+        <dt>{m.fact_uploaded()}</dt>
         <dd><Timestamp value={summary.created} mode="datetime" details /></dd>
         {#if summary.updated - summary.created > 60_000}
-          <dt>Updated</dt>
+          <dt>{m.fact_updated()}</dt>
           <dd><Timestamp value={summary.updated} mode="datetime" details /></dd>
         {/if}
-        <dt>Size</dt>
-        <dd>{formatBytes(summary.size)} in {summary.files} {summary.files === 1 ? 'file' : 'files'}</dd>
-        <dt>Id</dt>
+        <dt>{m.fact_size()}</dt>
+        <dd>{m.size_in_files({ size: formatBytes(summary.size), count: summary.files })}</dd>
+        <dt>{m.fact_id()}</dt>
         <dd><Text mono size="sm">{summary.id}</Text></dd>
       </dl>
       <section>
-        <Text variant="eyebrow" tone="muted">Files</Text>
+        <Text variant="eyebrow" tone="muted">{m.files_heading()}</Text>
         {#if failed}
-          <Text tone="danger" size="sm">Could not load the file list.</Text>
+          <Text tone="danger" size="sm">{m.files_error()}</Text>
         {:else if !detail}
           <Spinner />
         {:else}
@@ -140,10 +141,11 @@
     display: flex;
     justify-content: space-between;
     gap: var(--sp-3);
-    padding: 4px 0;
+    padding: var(--sp-1) 0;
     border-bottom: var(--edge-width) solid var(--surface-edge);
   }
   .files a {
+    /* tsumikit-lint-ignore no-raw-font */
     font-family: var(--font-mono);
     font-size: var(--fs-sm);
     color: var(--text);

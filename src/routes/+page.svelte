@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Hmm } from '@dorsk/hmm';
   import {
     AutoGrid,
     Callout,
@@ -13,21 +14,24 @@
     Text,
     ThemePicker,
   } from '@dorsk/tsumikit';
-  import { listArtifacts } from './lib/api.ts';
-  import ArtifactCard from './lib/ui/ArtifactCard.svelte';
-  import ArtifactDrawer from './lib/ui/ArtifactDrawer.svelte';
-  import ArtifactRow from './lib/ui/ArtifactRow.svelte';
+  import { onMount } from 'svelte';
+  import { getMeta, listArtifacts, type Meta } from '#lib/api.ts';
+  import { m } from '#lib/paraglide/messages.js';
+  import ArtifactCard from '#lib/ui/ArtifactCard.svelte';
+  import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
+  import ArtifactRow from '#lib/ui/ArtifactRow.svelte';
   import {
     type ArtifactSummary,
     arrange,
     formatBytes,
     groupByDay,
-    KIND_LABEL,
     type KindFilter,
     kindCounts,
+    kindLabel,
+    SORT_LABEL,
     SORTS,
     type Sort,
-  } from './lib/view.ts';
+  } from '#lib/view.ts';
 
   type Layout = 'grid' | 'list';
   const params = new URLSearchParams(location.search);
@@ -41,24 +45,39 @@
   let error = $state<string>();
   let query = $state(params.get('q') ?? '');
   let kind = $state<KindFilter>((params.get('kind') as KindFilter | null) ?? 'all');
-  let sort = $state<Sort>(stored('artifact.sort', SORTS.map((s) => s.value), 'newest'));
+  let sort = $state<Sort>(stored('artifact.sort', SORTS, 'newest'));
   let layout = $state<Layout>(stored('artifact.layout', ['grid', 'list'] as const, 'grid'));
   let selectedId = $state<string | undefined>(params.get('id') ?? undefined);
   let search = $state<HTMLInputElement | null>(null);
+  let now = $state(Date.now());
+  let meta = $state<Meta>();
 
   const visible = $derived(arrange(items, query, kind, sort));
-  const groups = $derived(groupByDay(visible, sort));
+  const groups = $derived(groupByDay(visible, sort, now));
   const counts = $derived(kindCounts(items));
   const total = $derived(items.reduce((n, a) => n + a.size, 0));
   const selected = $derived(items.find((a) => a.id === selectedId));
   const kindOptions = $derived([
-    { value: 'all', label: `All kinds (${items.length})` },
-    ...[...counts].map(([k, n]) => ({ value: k, label: `${KIND_LABEL[k]} (${n})` })),
+    { value: 'all', label: m.filter_all_kinds({ count: items.length }) },
+    ...[...counts].map(([k, n]) => ({
+      value: k,
+      label: m.filter_kind_option({ label: kindLabel(k), count: n }),
+    })),
   ]);
+  const sortOptions = SORTS.map((value) => ({ value, label: SORT_LABEL[value]() }));
+  const versions = $derived(
+    m.app_versions({ ui: __UI_VERSION__, server: meta?.version ?? '…' }),
+  );
+  const feedbackContext = () => ({
+    app: 'artifact',
+    appVersion: __UI_VERSION__,
+    serverVersion: meta?.version,
+  });
 
   async function refresh() {
     try {
       items = await listArtifacts();
+      now = Date.now();
       error = undefined;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -67,7 +86,11 @@
     }
   }
 
-  $effect(() => {
+  onMount(() => {
+    getMeta().then(
+      (v) => (meta = v),
+      () => undefined,
+    );
     void refresh();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
@@ -114,9 +137,15 @@
 
 <header class="top">
     <div class="bar">
-      <Heading level={1} size="md">artifact</Heading>
+      <div class="brand">
+        <img src="/_ui/favicon.svg" alt="" width="28" height="28" />
+        <div class="name">
+          <Heading level={1} size="md">{m.app_name()}</Heading>
+          <Text size="xs" tone="faint" numeric>{versions}</Text>
+        </div>
+      </div>
       {#if loaded && !error}
-        <Text size="xs" tone="muted" numeric class="total">{items.length} artifacts · {formatBytes(total)}</Text>
+        <Text size="xs" tone="muted" numeric class="total">{m.header_total({ count: items.length, size: formatBytes(total) })}</Text>
       {/if}
       <div class="controls">
         <div class="search">
@@ -124,18 +153,18 @@
             bind:value={query}
             bind:el={search}
             icon="search"
-            placeholder="Search titles, ids, files…  /"
+            placeholder={m.search_placeholder()}
             clearable
             size="sm"
             width="min(100%, 420px)"
-            aria-label="Search artifacts"
+            aria-label={m.search_label()}
           />
         </div>
-        <SelectButton label="Kind" icon="filter" value={kind} options={kindOptions} onchange={(v) => (kind = v as KindFilter)} box="sm" />
-        <SelectButton label="Sort" icon="arrow-down" value={sort} options={SORTS} onchange={(v) => (sort = v as Sort)} box="sm" />
+        <SelectButton label={m.filter_kind()} icon="filter" value={kind} options={kindOptions} onchange={(v) => (kind = v as KindFilter)} box="sm" />
+        <SelectButton label={m.sort_label()} icon="arrow-down" value={sort} options={sortOptions} onchange={(v) => (sort = v as Sort)} box="sm" />
         <IconButton
           icon={layout === 'grid' ? 'list' : 'layout-grid'}
-          label={layout === 'grid' ? 'List view' : 'Grid view'}
+          label={layout === 'grid' ? m.view_list() : m.view_grid()}
           variant="ghost"
           box="sm"
           onclick={() => (layout = layout === 'grid' ? 'list' : 'grid')}
@@ -147,7 +176,7 @@
 
   <Container size="none" pad>
     {#if error}
-      <Callout tone="danger" title="Could not load artifacts">{error}</Callout>
+      <Callout tone="danger" title={m.load_error_title()}>{error}</Callout>
     {/if}
     {#if !loaded}
       <AutoGrid min="260px" gap="var(--sp-4)">
@@ -158,9 +187,9 @@
     {:else if !visible.length}
       <EmptyState
         icon="search"
-        title={items.length ? 'Nothing matches' : 'No artifacts yet'}
-        description={items.length ? 'Try a different search or kind.' : 'Uploads appear here as soon as they land.'}
-        actionLabel={items.length ? 'Clear filters' : undefined}
+        title={items.length ? m.empty_no_match_title() : m.empty_none_title()}
+        description={items.length ? m.empty_no_match_description() : m.empty_none_description()}
+        actionLabel={items.length ? m.empty_clear_filters() : undefined}
         onAction={() => {
           query = '';
           kind = 'all';
@@ -192,6 +221,8 @@
 
 <ArtifactDrawer summary={selected} onclose={() => (selectedId = undefined)} />
 
+<Hmm projectKey="artifact" endpoint={meta?.hmmEndpoint ?? ''} context={feedbackContext} />
+
 <style>
   .top {
     position: sticky;
@@ -209,6 +240,21 @@
     width: 100%;
     min-width: 0;
     flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .brand img {
+    flex: none;
+  }
+  .name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.1;
   }
   .controls {
     display: flex;

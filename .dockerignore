@@ -3,3 +3,5 @@ dist
 tmp
 .qa
 .git
+.svelte-kit
+src/lib/paraglide

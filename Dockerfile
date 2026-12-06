@@ -6,7 +6,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM ghcr.io/dorskfr/base-node:26@sha256:71d9cc8ce74eaaf84d8fd7839ffe0484cedff3fc0b23af25face77927883c5f5
+FROM ghcr.io/dorskfr/base-node:26@sha256:71e9520d617f11cbe1b4fd409db25721e301ff724b85f0a0f0c9a776bba349f0
 RUN apk upgrade --no-cache \
  && apk add --no-cache chromium-headless-shell poppler-utils font-dejavu font-noto font-noto-cjk tini \
  && chromium-headless-shell --version && pdftoppm -v

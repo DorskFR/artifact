@@ -1,28 +1,33 @@
 import type { ArtifactSummary, Kind } from '../../server/types.ts';
+import { m } from './paraglide/messages.js';
 
 export type { ArtifactDetail, ArtifactFile, ArtifactSummary, Kind } from '../../server/types.ts';
 
 export type Sort = 'newest' | 'oldest' | 'updated' | 'largest' | 'title';
 export type KindFilter = Kind | 'all';
 
-export const SORTS: { value: Sort; label: string }[] = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'updated', label: 'Recently updated' },
-  { value: 'largest', label: 'Largest' },
-  { value: 'title', label: 'Title' },
-];
-
-export const KIND_LABEL: Record<Kind, string> = {
-  html: 'Page',
-  image: 'Image',
-  pdf: 'PDF',
-  markdown: 'Markdown',
-  text: 'Text',
-  audio: 'Audio',
-  video: 'Video',
-  other: 'Other',
+export const SORT_LABEL: Record<Sort, () => string> = {
+  newest: m.sort_newest,
+  oldest: m.sort_oldest,
+  updated: m.sort_updated,
+  largest: m.sort_largest,
+  title: m.sort_title,
 };
+
+export const SORTS = Object.keys(SORT_LABEL) as Sort[];
+
+const KIND_MESSAGE: Record<Kind, () => string> = {
+  html: m.kind_html,
+  image: m.kind_image,
+  pdf: m.kind_pdf,
+  markdown: m.kind_markdown,
+  text: m.kind_text,
+  audio: m.kind_audio,
+  video: m.kind_video,
+  other: m.kind_other,
+};
+
+export const kindLabel = (kind: Kind) => KIND_MESSAGE[kind]();
 
 export const KIND_ICON = {
   html: 'file-text',
@@ -85,10 +90,10 @@ function dayKey(ms: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function dayLabel(ms: number, now = Date.now()): string {
+export function dayLabel(ms: number, now: number): string {
   const key = dayKey(ms);
-  if (key === dayKey(now)) return 'Today';
-  if (key === dayKey(now - 86_400_000)) return 'Yesterday';
+  if (key === dayKey(now)) return m.day_today();
+  if (key === dayKey(now - 86_400_000)) return m.day_yesterday();
   const d = new Date(ms);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return d.toLocaleDateString(undefined, {
@@ -99,11 +104,7 @@ export function dayLabel(ms: number, now = Date.now()): string {
   });
 }
 
-export function groupByDay(
-  items: readonly ArtifactSummary[],
-  sort: Sort,
-  now = Date.now(),
-): Group[] {
+export function groupByDay(items: readonly ArtifactSummary[], sort: Sort, now: number): Group[] {
   if (sort === 'largest' || sort === 'title') return [{ key: 'all', label: '', items: [...items] }];
   const field = sort === 'updated' ? 'updated' : 'created';
   const groups: Group[] = [];
