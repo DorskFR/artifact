@@ -51,6 +51,7 @@
   let search = $state<HTMLInputElement | null>(null);
   let now = $state(Date.now());
   let meta = $state<Meta>();
+  let headerHeight = $state(0);
 
   const visible = $derived(arrange(items, query, kind, sort));
   const groups = $derived(groupByDay(visible, sort, now));
@@ -135,7 +136,7 @@
 
 <svelte:window {onkeydown} />
 
-<header class="top">
+<header class="top" bind:offsetHeight={headerHeight}>
     <div class="bar">
       <div class="brand">
         <img src="/_ui/favicon.svg" alt="" width="28" height="28" />
@@ -197,7 +198,7 @@
       />
     {:else}
       {#each groups as g (g.key)}
-        <section class="group">
+        <section class="group" style:--sticky-offset="{headerHeight}px">
           {#if g.label}
             <SectionHeader title={g.label} count={g.items.length} sticky />
           {/if}
@@ -270,7 +271,6 @@
     min-width: 0;
   }
   .group {
-    --sticky-offset: 52px;
     display: flex;
     flex-direction: column;
     gap: var(--sp-3);
