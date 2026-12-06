@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+web=$(printf '%s\n' "$staged" | grep -E '\.(ts|js|mjs|json)$' || true)
+svelte=$(printf '%s\n' "$staged" | grep -E '\.svelte$' || true)
+if [ -n "$web" ]; then
+  # shellcheck disable=SC2086
+  npx --no-install biome check --no-errors-on-unmatched $web
+fi
+if [ -n "$svelte" ]; then
+  npx --no-install tsumikit-lint src
+fi

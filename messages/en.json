@@ -1,0 +1,74 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "app_name": "artifact",
+  "app_versions": "UI {ui} · server {server}",
+  "header_total": [
+    {
+      "declarations": ["input count", "input size", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 artifact · {size}",
+        "countPlural=other": "{count} artifacts · {size}"
+      }
+    }
+  ],
+  "search_placeholder": "Search titles, ids, files…  /",
+  "search_label": "Search artifacts",
+  "filter_kind": "Kind",
+  "filter_all_kinds": "All kinds ({count})",
+  "filter_kind_option": "{label} ({count})",
+  "sort_label": "Sort",
+  "sort_newest": "Newest",
+  "sort_oldest": "Oldest",
+  "sort_updated": "Recently updated",
+  "sort_largest": "Largest",
+  "sort_title": "Title",
+  "view_list": "List view",
+  "view_grid": "Grid view",
+  "load_error_title": "Could not load artifacts",
+  "empty_no_match_title": "Nothing matches",
+  "empty_no_match_description": "Try a different search or kind.",
+  "empty_none_title": "No artifacts yet",
+  "empty_none_description": "Uploads appear here as soon as they land.",
+  "empty_clear_filters": "Clear filters",
+  "kind_html": "Page",
+  "kind_image": "Image",
+  "kind_pdf": "PDF",
+  "kind_markdown": "Markdown",
+  "kind_text": "Text",
+  "kind_audio": "Audio",
+  "kind_video": "Video",
+  "kind_other": "Other",
+  "day_today": "Today",
+  "day_yesterday": "Yesterday",
+  "details": "Details",
+  "size_and_files": [
+    {
+      "declarations": ["input count", "input size", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{size} · 1 file",
+        "countPlural=other": "{size} · {count} files"
+      }
+    }
+  ],
+  "size_in_files": [
+    {
+      "declarations": ["input count", "input size", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{size} in 1 file",
+        "countPlural=other": "{size} in {count} files"
+      }
+    }
+  ],
+  "drawer_open": "Open",
+  "drawer_copy_link": "Copy link",
+  "fact_kind": "Kind",
+  "fact_uploaded": "Uploaded",
+  "fact_updated": "Updated",
+  "fact_size": "Size",
+  "fact_id": "Id",
+  "files_heading": "Files",
+  "files_error": "Could not load the file list."
+}

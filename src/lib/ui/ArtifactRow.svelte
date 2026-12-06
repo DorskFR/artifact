@@ -5,9 +5,10 @@
     entryUrl,
     formatBytes,
     KIND_ICON,
-    KIND_LABEL,
+    kindLabel,
     thumbUrl,
   } from '../view.ts';
+  import { m } from '../paraglide/messages.js';
 
   let { a, onselect }: { a: ArtifactSummary; onselect: (id: string) => void } = $props();
 </script>
@@ -28,10 +29,10 @@
     <a class="title" href={entryUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
     <Text size="xs" tone="faint" mono truncate>{a.id}</Text>
   </div>
-  <span class="kind"><Badge size="xs" icon={KIND_ICON[a.kind]}>{KIND_LABEL[a.kind]}</Badge></span>
+  <span class="kind"><Badge size="xs" icon={KIND_ICON[a.kind]}>{kindLabel(a.kind)}</Badge></span>
   <Text size="sm" tone="muted" class="when"><Timestamp value={a.created} mode="datetime" details /></Text>
   <Text size="sm" tone="faint" numeric class="size">{formatBytes(a.size)}</Text>
-  <IconButton icon="info" label="Details" box="sm" variant="ghost" onclick={() => onselect(a.id)} />
+  <IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => onselect(a.id)} />
 </li>
 
 <style>
@@ -53,7 +54,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 2px;
+    gap: var(--sp-0-5);
   }
   .title {
     color: var(--text);
@@ -69,7 +70,7 @@
   .row :global(.size) {
     text-align: right;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 47.99rem) {
     .row {
       grid-template-columns: 72px minmax(0, 1fr) auto;
     }

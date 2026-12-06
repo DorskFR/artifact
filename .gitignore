@@ -2,3 +2,7 @@ node_modules/
 dist/
 tmp/
 .qa/
+.svelte-kit/
+src/lib/paraglide/
+vite.config.ts.timestamp-*
+project.inlang/cache/

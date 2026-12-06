@@ -5,9 +5,10 @@
     entryUrl,
     formatBytes,
     KIND_ICON,
-    KIND_LABEL,
+    kindLabel,
     thumbUrl,
   } from '../view.ts';
+  import { m } from '../paraglide/messages.js';
 
   let { a, onselect }: { a: ArtifactSummary; onselect: (id: string) => void } = $props();
 </script>
@@ -27,12 +28,12 @@
   <div class="body">
     <div class="head">
       <a class="title" href={entryUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
-      <IconButton icon="info" label="Details" box="sm" variant="ghost" onclick={() => onselect(a.id)} />
+      <IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => onselect(a.id)} />
     </div>
     <div class="meta">
-      <Badge size="xs" icon={KIND_ICON[a.kind]}>{KIND_LABEL[a.kind]}</Badge>
+      <Badge size="xs" icon={KIND_ICON[a.kind]}>{kindLabel(a.kind)}</Badge>
       <Text size="xs" tone="muted"><Timestamp value={a.created} mode="relative" details /></Text>
-      <Text size="xs" tone="faint" numeric>{formatBytes(a.size)} · {a.files} {a.files === 1 ? 'file' : 'files'}</Text>
+      <Text size="xs" tone="faint" numeric>{m.size_and_files({ size: formatBytes(a.size), count: a.files })}</Text>
     </div>
   </div>
 </Card>
