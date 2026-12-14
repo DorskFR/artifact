@@ -19,7 +19,7 @@
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
-    "@dorsk/hmm": "^0.11.1",
+    "@dorsk/hmm": "^0.12.0",
     "@dorsk/tsumikit": "^0.101.0"
   },
   "devDependencies": {
