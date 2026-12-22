@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
+import { type Fit, fitPage } from './fit.ts';
 import { describe, ID_RE, readArtifact } from './index.ts';
 import { type Edit, type Publish, type Store, StoreError } from './store.ts';
 import type { ArtifactSummary } from './types.ts';
@@ -14,6 +15,7 @@ export interface AppDeps {
   artifacts: () => Promise<ArtifactSummary[]>;
   store: Store;
   changed: () => void;
+  measure: (id: string) => Promise<Fit | undefined>;
   thumb: (a: ArtifactSummary) => Promise<string | undefined>;
 }
 
@@ -67,7 +69,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export function createHandler(deps: AppDeps) {
-  const { root, dist, version, hmmEndpoint, artifacts, thumb, store, changed } = deps;
+  const { root, dist, version, hmmEndpoint, artifacts, thumb, store, changed, measure } = deps;
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://local');
@@ -117,6 +119,19 @@ export function createHandler(deps: AppDeps) {
             related: store.related(a.id),
           })
         : json(res, 404, { error: 'not found' });
+    }
+
+    const measured = /^\/_api\/(fit-page\/([^/]+)|artifacts\/([^/]+)\/fit)$/.exec(path);
+    if (measured) {
+      const id = store.resolve(measured[2] ?? measured[3] ?? '');
+      const a = id && (await readArtifact(root, id));
+      if (!a) return json(res, 404, { error: 'not found' });
+      if (measured[3]) return json(res, 200, (await measure(a.id)) ?? { width: 0, screen: 0 });
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      return res.end(fitPage(`/a/${a.id}/${a.entry.split('/').map(encodeURIComponent).join('/')}`));
     }
 
     const thumbId = /^\/_api\/thumbs\/([^/]+)$/.exec(path)?.[1];
