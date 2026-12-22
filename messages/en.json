@@ -91,5 +91,6 @@
   "compare_text": "Changed text",
   "compare_same": "The text is the same",
   "filter_project": "Project",
-  "filter_all_projects": "All projects"
+  "filter_all_projects": "All projects",
+  "share_outside": "Share outside"
 }

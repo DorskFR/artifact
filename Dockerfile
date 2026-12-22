@@ -13,7 +13,7 @@ RUN apk upgrade --no-cache \
  && apk add --no-cache chromium-headless-shell poppler-utils font-dejavu font-noto font-noto-cjk tini \
  && chromium-headless-shell --version && pdftoppm -v
 WORKDIR /app
-COPY server/*.ts server/
+COPY server/*.ts server/*.html server/
 COPY package.json ./
 COPY --from=web /src/dist dist
 ENV NODE_ENV=production \

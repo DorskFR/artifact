@@ -12,6 +12,7 @@ export interface AppDeps {
   dist: string;
   version: string;
   hmmEndpoint: string;
+  shareAdmin: string;
   artifacts: () => Promise<ArtifactSummary[]>;
   store: Store;
   changed: () => void;
@@ -69,7 +70,18 @@ async function body(req: IncomingMessage): Promise<unknown> {
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export function createHandler(deps: AppDeps) {
-  const { root, dist, version, hmmEndpoint, artifacts, thumb, store, changed, measure } = deps;
+  const {
+    root,
+    dist,
+    version,
+    hmmEndpoint,
+    shareAdmin,
+    artifacts,
+    thumb,
+    store,
+    changed,
+    measure,
+  } = deps;
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://local');
@@ -101,7 +113,7 @@ export function createHandler(deps: AppDeps) {
 
     if (path === '/healthz') return json(res, 200, { ok: true });
     if (path === '/version') return json(res, 200, { version });
-    if (path === '/_api/meta') return json(res, 200, { version, hmmEndpoint });
+    if (path === '/_api/meta') return json(res, 200, { version, hmmEndpoint, shareAdmin });
 
     if (path === '/_api/artifacts') return json(res, 200, await artifacts());
 

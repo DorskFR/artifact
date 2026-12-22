@@ -48,7 +48,7 @@
       }
     },
     {
-      "includes": ["static/_ui/kit/kit.css"],
+      "includes": ["static/_ui/kit/kit.css", "server/share-admin.html"],
       "linter": {
         "rules": {
           "style": {
