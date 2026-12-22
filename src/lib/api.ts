@@ -3,6 +3,7 @@ import type { ArtifactDetail, ArtifactSummary } from './view.ts';
 export interface Meta {
   version: string;
   hmmEndpoint: string;
+  shareAdmin: string;
 }
 
 async function get<T>(path: string): Promise<T> {

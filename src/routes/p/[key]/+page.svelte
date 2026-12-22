@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge, EmptyState, Heading, IconButton, Select, Spinner } from '@dorsk/tsumikit';
   import { page } from '$app/state';
-  import { getArtifact } from '#lib/api.ts';
+  import { getArtifact, getMeta } from '#lib/api.ts';
   import { m } from '#lib/paraglide/messages.js';
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
   import VersionCompare from '#lib/ui/VersionCompare.svelte';
@@ -14,6 +14,12 @@
   let a = $state<ArtifactDetail>();
   let failed = $state(false);
   let details = $state(false);
+  let shareAdmin = $state('');
+
+  getMeta().then(
+    (meta) => (shareAdmin = meta.shareAdmin),
+    () => undefined,
+  );
 
   $effect(() => {
     const k = key;
@@ -64,6 +70,9 @@
         onchange={(e: Event) => pick((e.currentTarget as HTMLSelectElement).value)}
       /></span>
       <IconButton as="a" href={compareUrl} icon="git-commit" label={other ? m.compare_stop() : m.compare_start()} pressed={!!other} box="sm" variant="ghost" />
+    {/if}
+    {#if a && shareAdmin}
+      <IconButton as="a" href={`${shareAdmin}/?artifact=${a.slug ?? a.id}&v=${shown?.n ?? 1}`} icon="link" label={m.share_outside()} box="sm" variant="ghost" />
     {/if}
     {#if a}<IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => (details = true)} />{/if}
   </header>

@@ -80,6 +80,32 @@ Titles come from the entry file's `<title>`/`<h1>` or first Markdown heading. Th
 
 `GET /_api/artifacts/:key/fit` measures a page in Chromium at phone width: `{"width":390,"screen":390}`. A larger `width` means it scrolls sideways.
 
+## Sharing
+
+Two more processes from the same image let one version of one artifact out for a limited time.
+
+```mermaid
+flowchart LR
+  owner -->|passkey| admin[share-admin-main.ts]
+  admin -->|hard links| copies[(shares/)]
+  viewer -->|link| public[share-main.ts] -->|GET| ro[read-only nginx port] --> copies
+```
+
+- `share-admin-main.ts` (port 8082) is the approval page. Give it a host of its own, behind authentication: artifacts must never run there. A share exists only once a registered passkey has signed the artifact, version and expiry.
+- `share-main.ts` (port 8083) is the public server. It has no volume and checks signature and expiry again on every request. Run it in its own pod, allowed to reach only a server that exposes `shares/<hash>/share.json` and `shares/<hash>/files/`.
+- 24 hours by default, 7 days at most, no exception. Links hold 256 random bits; only their hash is stored.
+- Shared pages run in a sandbox without network access. Pages that fetch data files or use browser storage do not work when shared.
+- The link is a secret in the address: a gateway that logs paths logs it.
+
+| Variable           | Used by | Effect                                                                          |
+| ------------------ | ------- | ------------------------------------------------------------------------------- |
+| `SHARE_PASSKEYS`   | both    | `[{"id":…,"key":…}]`; the approval page prints the entry when the list is empty |
+| `SHARE_ADMIN_URL`  | all     | address of the approval page                                                    |
+| `SHARE_PUBLIC_URL` | both    | address of the public server                                                    |
+| `SHARE_ORIGIN`     | public  | the read-only server                                                            |
+| `SHARE_STATS_URL`  | admin   | `http://<public server>:8085`, for the number of opens                          |
+| `ARTIFACT_URL`     | admin   | artifact host, for the preview                                                  |
+
 ## Configuration
 
 | Variable                | Default                 | Effect                                                 |

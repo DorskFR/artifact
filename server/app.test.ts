@@ -28,6 +28,7 @@ beforeEach(async () => {
     dist: join(dir, 'dist'),
     version: '1.2.3',
     hmmEndpoint: 'https://feedback.example',
+    shareAdmin: 'https://approve.example',
     artifacts: async () => [],
     thumb: async () => undefined,
   });
@@ -51,6 +52,7 @@ describe('createHandler', () => {
     expect(await (await fetch(`${base}/_api/meta`)).json()).toEqual({
       version: '1.2.3',
       hmmEndpoint: 'https://feedback.example',
+      shareAdmin: 'https://approve.example',
     });
   });
 

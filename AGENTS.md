@@ -9,4 +9,6 @@ Public repository: no private hosts, tickets, names or artifact content in code,
 - Existing `/a/<id>/` links must keep working. Never delete an artifact outside `Store`.
 - Pages under `/a/` and `/v/` are untrusted HTML on the same origin.
 
+- Sharing is a security boundary. `shares.ts` decides what is approved; the public server trusts nothing on disk. Any change needs its negative test in `share.test.ts`, shown to fail without the change.
+
 Checks: `npm run check`. Setup, screenshots and release: `docs/development.md`.
