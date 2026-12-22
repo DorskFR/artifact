@@ -81,7 +81,13 @@ export function thumbUrl(a: Pick<ArtifactSummary, 'id' | 'updated'>): string {
   return `/_api/thumbs/${a.id}?v=${a.updated}`;
 }
 
-export function matches(a: ArtifactSummary, query: string, kind: KindFilter): boolean {
+export function matches(
+  a: ArtifactSummary,
+  query: string,
+  kind: KindFilter,
+  project = '',
+): boolean {
+  if (project && a.project !== project) return false;
   if (kind !== 'all' && a.kind !== kind) return false;
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
@@ -103,8 +109,9 @@ export function arrange(
   query: string,
   kind: KindFilter,
   sort: Sort,
+  project = '',
 ): ArtifactSummary[] {
-  return items.filter((a) => matches(a, query, kind)).sort(COMPARE[sort]);
+  return items.filter((a) => matches(a, query, kind, project)).sort(COMPARE[sort]);
 }
 
 export interface Group {
@@ -149,6 +156,12 @@ export function kindCounts(items: readonly ArtifactSummary[]): Map<Kind, number>
   const out = new Map<Kind, number>();
   for (const a of items) out.set(a.kind, (out.get(a.kind) ?? 0) + 1);
   return out;
+}
+
+export function projectCounts(items: readonly ArtifactSummary[]): [string, number][] {
+  const out = new Map<string, number>();
+  for (const { project } of items) if (project) out.set(project, (out.get(project) ?? 0) + 1);
+  return [...out].sort(([a], [b]) => a.localeCompare(b));
 }
 
 export function formatBytes(n: number): string {

@@ -6,6 +6,7 @@ import {
   formatBytes,
   groupByDay,
   kindCounts,
+  projectCounts,
 } from './view.ts';
 
 const DAY = 86_400_000;
@@ -83,5 +84,24 @@ describe('helpers', () => {
   });
   it('counts kinds', () => {
     expect(kindCounts([art('a'), art('b'), art('c', { kind: 'pdf' })]).get('html')).toBe(2);
+  });
+});
+
+describe('projects', () => {
+  const items = [
+    art('a', { project: 'web' }),
+    art('b', { project: 'api' }),
+    art('c', { project: 'web' }),
+    art('d'),
+  ];
+
+  it('counts projects by name', () => {
+    expect(projectCounts(items)).toEqual([
+      ['api', 1],
+      ['web', 2],
+    ]);
+  });
+  it('filters by project', () => {
+    expect(arrange(items, '', 'all', 'title', 'web').map((a) => a.title)).toEqual(['a', 'c']);
   });
 });
