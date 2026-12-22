@@ -31,7 +31,7 @@
   const history = $derived([...(a?.history ?? [])].reverse());
   const latest = $derived(history[0]?.n);
   const shown = $derived(history.find((v) => v.n === wanted) ?? history[0]);
-  const src = $derived(a ? frameUrl(a, shown, latest) + page.url.hash : '');
+  const src = $derived(a ? frameUrl(a, shown) + page.url.hash : '');
 
   function pick(n: string) {
     location.assign(Number(n) === latest ? `/p/${key}` : `/p/${key}?v=${n}`);

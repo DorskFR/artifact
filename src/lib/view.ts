@@ -56,9 +56,8 @@ const encodePath = (path: string) => path.split('/').map(encodeURIComponent).joi
 export function frameUrl(
   a: Pick<ArtifactSummary, 'id' | 'entry'>,
   shown: ArtifactVersion | undefined,
-  latest: number | undefined,
 ): string {
-  if (!shown || shown.n === latest) return entryUrl(a);
+  if (!shown) return entryUrl(a);
   return `/v/${a.id}/${shown.n}/${shown.entry === 'index.html' ? '' : encodePath(shown.entry)}`;
 }
 

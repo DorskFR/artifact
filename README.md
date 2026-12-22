@@ -49,8 +49,9 @@ Open http://localhost:8081.
 | `GET /_api/artifacts/:id`          | the same plus the file tree                                                                  |
 | `GET /_api/thumbs/:id?v=<updated>` | a 640×400 thumbnail (webp, or png for PDFs); 404 when there is none                          |
 | `GET /p/:key`                      | the artifact under a header with its versions and origins; `?v=<n>` shows version n          |
-| `POST /_api/publish`               | turn an upload in `_staging/<id>/` into an artifact, or into a new version of `to`           |
+| `POST /_api/publish`               | turn an upload in `_staging/<id>/` into an artifact, or a new version of `to` or `id`        |
 | `POST /_api/artifacts/:key/edit`   | change `title`, `slug`, `project`, `session`; add `refs` and `related`                       |
+| `POST /_api/artifacts/:key/remove` | remove, undoable for 30 days                                                                 |
 | `POST /_api/artifacts/:id/restore` | bring back a removed artifact                                                                |
 | `GET /version`                     | `{"version":"x.y.z"}`                                                                        |
 | `GET /healthz`                     | `{"ok":true}`                                                                                |
@@ -60,14 +61,16 @@ Open http://localhost:8081.
 ## Versions
 
 ```text
-a/<id>/        live files, always the latest version
-v/<id>/<n>/    every version; unchanged files are hard links
+v/<id>/<n>/    complete versions, never changed; unchanged files are hard links
+a/<id>         link to the latest version
 meta/<id>.json name, origins, version list
 _staging/<id>/ uploads waiting for publish, dropped after a day
 .trash/<id>/   removed artifacts, dropped after 30 days
 ```
 
-Files written straight into `a/<id>/` become a version once they stay unchanged for 5 minutes. The writer must replace files by rename, as nginx does: writing into an existing file would change earlier versions too.
+Publishing is atomic: upload to `_staging/<id>/`, then `POST /_api/publish` with the SHA-256 of every file. The server builds the whole version aside and shows it by replacing one link. A missing or damaged file publishes nothing.
+
+Plain directories found in `a/` at startup become version 1 of an artifact. The proxy must serve `a/` and `v/` read-only.
 
 Titles come from the entry file's `<title>`/`<h1>` or first Markdown heading. The entry is `index.html`, else the only top-level file, else the first page, image or PDF. Thumbnails are cached as `<id>.<updated>.<ext>`, so a re-upload re-renders.
 
@@ -86,7 +89,7 @@ Logs are JSON lines on stdout.
 
 ## Limitations
 
-- File uploads and deletes go through nginx.
+- File uploads go through nginx.
 - The data directory must be one filesystem with hard links.
 - Thumbnails render one at a time, with a 30 s timeout; failures are retried after an hour.
 - Pages render through `ARTIFACT_ORIGIN`: without nginx in front, cards show kind icons instead of thumbnails.

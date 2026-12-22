@@ -1,17 +1,21 @@
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { sha } from './store.test-util.ts';
 import { Store, slugify } from './store.ts';
 
 const id = (c: string) => c.repeat(32);
@@ -40,10 +44,14 @@ async function write(root: string, files: Record<string, string>, ageMs = 0) {
     await rename(`${abs}.part`, abs);
   }
 }
+const hashes = (files: Record<string, string>) =>
+  Object.fromEntries(Object.entries(files).map(([path, body]) => [path, sha(body)]));
 const publish = async (staging: string, files: Record<string, string>, more = {}) => {
   await write(`_staging/${staging}`, files);
-  return store.publish({ staging, ...more });
+  return store.publish({ staging, files: hashes(files), ...more });
 };
+const everything = async () =>
+  (await readdir(dir, { recursive: true })).filter((p) => !p.startsWith('_staging')).sort();
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'store-'));
@@ -82,7 +90,7 @@ describe('publish', () => {
     expect(await read('v', A, '1', 'index.html')).toContain('one');
     expect(await read('v', A, '2', 'index.html')).toContain('two');
     expect(await readdir(join(dir, 'a', A))).toEqual(['img', 'index.html']);
-    expect(await ino('v', A, '1', 'img/x.png')).toBe(await ino('a', A, 'img/x.png'));
+    expect(await ino('v', A, '1', 'img/x.png')).toBe(await ino('v', A, '2', 'img/x.png'));
     expect(store.meta(A)?.versions.map((v) => v.note)).toEqual([undefined, 'shorter']);
     expect(await readdir(join(dir, '.swap'))).toEqual([]);
   });
@@ -105,9 +113,13 @@ describe('publish', () => {
     await expect(publish(B, { 'index.html': 'two' }, { to: 'nope' })).rejects.toMatchObject({
       status: 404,
     });
-    await expect(store.publish({ staging: '../a' })).rejects.toMatchObject({ status: 400 });
+    await expect(
+      store.publish({ staging: '../a', files: hashes({ x: '' }) }),
+    ).rejects.toMatchObject({ status: 400 });
     const refs = [{ kind: 'pr', title: 'x', url: 'javascript:alert(1)' }];
-    await expect(store.publish({ staging: B, to: A, refs })).rejects.toMatchObject({ status: 400 });
+    await expect(
+      store.publish({ staging: B, files: hashes({ 'index.html': 'two' }), to: A, refs }),
+    ).rejects.toMatchObject({ status: 400 });
     expect(await read('a', A, 'index.html')).toBe('one');
   });
 
@@ -126,33 +138,115 @@ describe('publish', () => {
   });
 });
 
-describe('sweep', () => {
-  it('records direct uploads once they settle and keeps what they replace', async () => {
-    await write(`a/${A}`, { 'index.html': '<title>Journal</title>one' }, 60_000);
-    await store.sweep();
-    expect(store.meta(A)).toBeUndefined();
-    now += 10 * 60_000;
-    await store.sweep();
-    expect(store.meta(A)).toMatchObject({ slug: 'journal', versions: [{ n: 1 }] });
-    await write(`a/${A}`, { 'index.html': '<title>Journal</title>two' });
-    now += 10 * 60_000;
-    await store.sweep();
-    await store.sweep();
-    expect(store.meta(A)?.versions).toHaveLength(2);
-    expect(await read('v', A, '1', 'index.html')).toContain('one');
+describe('atomic publish', () => {
+  it('keeps every version when publishes run at the same time', async () => {
+    await publish(A, { 'index.html': 'v1' });
+    const ids = Array.from({ length: 12 }, (_, i) => (i + 16).toString(16).padStart(32, '0'));
+    const done = await Promise.all(
+      ids.map((s, i) => publish(s, { 'index.html': `body ${i}`, [`f${i}`]: 'x' }, { to: A })),
+    );
+    expect(done.map((d) => d.version).sort((a, b) => a - b)).toEqual(ids.map((_, i) => i + 2));
+    for (const [i, d] of done.entries()) {
+      expect(await read('v', A, String(d.version), 'index.html')).toBe(`body ${i}`);
+      expect((await readdir(join(dir, 'v', A, String(d.version)))).sort()).toEqual([
+        `f${i}`,
+        'index.html',
+      ]);
+    }
+    const last = done.find((d) => d.version === 13);
+    expect(await read('a', A, 'index.html')).toBe(`body ${done.indexOf(last as never)}`);
   });
 
-  it('keeps removed artifacts for 30 days', async () => {
-    await publish(A, { 'index.html': '<title>Gone</title>' });
-    await rm(join(dir, 'a', A), { recursive: true });
-    await store.sweep();
-    expect(store.resolve('gone')).toBeUndefined();
-    expect(await store.restore(A)).toEqual({ id: A, slug: 'gone' });
-    expect(await read('a', A, 'index.html')).toContain('Gone');
-    await store.sweep();
+  it('gives a reader the old version or the new one, never a mix', async () => {
+    const pair = (n: number) => ({ 'index.html': `n${n}`, 'data.txt': `n${n}` });
+    await publish(A, pair(0));
+    let running = true;
+    const seen = new Set<string>();
+    const reader = (async () => {
+      while (running) {
+        const at = await realpath(join(dir, 'a', A));
+        const [x, y] = await Promise.all([
+          readFile(join(at, 'index.html'), 'utf8'),
+          readFile(join(at, 'data.txt'), 'utf8'),
+        ]);
+        expect(x).toBe(y);
+        seen.add(x);
+      }
+    })();
+    for (let n = 1; n <= 25; n++)
+      await publish(n.toString(16).padStart(32, '0'), pair(n), { to: A });
+    running = false;
+    await reader;
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it('shows nothing of an interrupted upload', async () => {
+    await publish(A, { 'index.html': 'one', 'b.txt': 'b' });
+    const before = await everything();
+    const files = hashes({ 'index.html': 'two, complete', 'b.txt': 'b' });
+    await write(`_staging/${B}`, { 'index.html': 'two, complete' });
+    await expect(store.publish({ staging: B, files, to: A })).rejects.toMatchObject({
+      status: 400,
+    });
+    await write(`_staging/${B}`, { 'index.html': 'two, comp', 'b.txt': 'b' });
+    await expect(store.publish({ staging: B, files, to: A })).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(await everything()).toEqual(before);
+    expect(await read('a', A, 'index.html')).toBe('one');
     expect(store.meta(A)?.versions).toHaveLength(1);
-    await rm(join(dir, 'a', A), { recursive: true });
-    await store.sweep();
+    await write(`_staging/${B}`, { 'index.html': 'two, complete' });
+    expect((await store.publish({ staging: B, files, to: A })).version).toBe(2);
+  });
+
+  it('is unaffected by uploads that arrive after publishing', async () => {
+    await publish(A, { 'index.html': 'one' });
+    await write(`_staging/${A}`, { 'index.html': 'late', 'extra.txt': 'late' });
+    expect(await read('v', A, '1', 'index.html')).toBe('one');
+    expect(await readdir(join(dir, 'v', A, '1'))).toEqual(['index.html']);
+  });
+
+  it('recovers from a crash before or after the version was saved', async () => {
+    await publish(A, { 'index.html': 'one' });
+    await write(`v/${A}/2`, { 'index.html': 'half' });
+    store = await make();
+    expect(await readdir(join(dir, 'v', A))).toEqual(['1']);
+    await publish(B, { 'index.html': 'two' }, { to: A });
+    await rm(join(dir, 'a', A));
+    await symlink(join('..', 'v', A, '1'), join(dir, 'a', A));
+    store = await make();
+    expect(await read('a', A, 'index.html')).toBe('two');
+  });
+
+  it('creates or updates a fixed id', async () => {
+    expect(await publish(B, { 'index.html': 'one' }, { id: A })).toMatchObject({
+      id: A,
+      version: 1,
+    });
+    expect(await publish(B, { 'index.html': 'two' }, { id: A })).toMatchObject({
+      id: A,
+      version: 2,
+    });
+    await expect(publish(B, { 'index.html': 'x' }, { id: '../../x' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
+describe('remove', () => {
+  it('keeps removed artifacts and all their versions for 30 days', async () => {
+    await publish(A, { 'index.html': '<title>Gone</title>' });
+    await publish(B, { 'index.html': '<title>Gone</title>2' }, { to: A });
+    await store.remove('gone');
+    expect(store.resolve('gone')).toBeUndefined();
+    expect(await readdir(join(dir, 'a'))).toEqual([]);
+    await expect(publish(B, { 'index.html': 'new' }, { id: A })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await store.restore(A)).toEqual({ id: A, slug: 'gone' });
+    expect(await read('a', A, 'index.html')).toContain('2');
+    expect(store.meta(A)?.versions).toHaveLength(2);
+    await store.remove(A);
     now += 29 * DAY;
     await store.sweep();
     expect(await readdir(join(dir, '.trash'))).toEqual([A]);
@@ -160,22 +254,31 @@ describe('sweep', () => {
     await store.sweep();
     await expect(store.restore(A)).rejects.toMatchObject({ status: 404 });
   });
-
-  it('does not retire everything when the volume looks empty', async () => {
-    for (let i = 0; i < 12; i++)
-      await write(`a/${i.toString(16).padStart(32, '0')}`, { 'a.txt': 'x' }, DAY);
-    await store.sweep();
-    await rename(join(dir, 'a'), join(dir, 'gone'));
-    await mkdir(join(dir, 'a'));
-    await store.sweep();
-    expect(await readdir(join(dir, '.trash'))).toEqual([]);
-  });
 });
 
 describe('open', () => {
-  it('reloads what was saved and finishes an interrupted swap', async () => {
-    await publish(A, { 'index.html': '<title>Kept</title>' });
-    await rename(join(dir, 'a', A), join(dir, '.swap', A));
+  it('turns plain directories into versions once, without losing anything', async () => {
+    await write(`a/${A}`, { 'index.html': '<title>Old page</title>', 'img/x.png': 'p' }, DAY);
+    store = await make();
+    expect((await lstat(join(dir, 'a', A))).isSymbolicLink()).toBe(true);
+    expect(await read('a', A, 'img/x.png')).toBe('p');
+    expect(store.meta(A)).toMatchObject({ slug: 'old-page', versions: [{ n: 1 }] });
+    store = await make();
+    expect(store.meta(A)?.versions).toHaveLength(1);
+  });
+
+  it('keeps a last direct edit as its own version', async () => {
+    await publish(A, { 'index.html': 'one' });
+    await rm(join(dir, 'a', A));
+    await write(`a/${A}`, { 'index.html': 'edited' });
+    store = await make();
+    expect(store.meta(A)?.versions).toHaveLength(2);
+    expect(await read('v', A, '1', 'index.html')).toBe('one');
+    expect(await read('a', A, 'index.html')).toBe('edited');
+  });
+
+  it('finishes an interrupted conversion', async () => {
+    await write(`.swap/${A}`, { 'index.html': '<title>Kept</title>' });
     store = await make();
     expect(await read('a', A, 'index.html')).toContain('Kept');
     expect(store.resolve('kept')).toBe(A);
