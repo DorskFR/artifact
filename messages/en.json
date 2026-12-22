@@ -83,5 +83,13 @@
   "fact_address": "Address",
   "session_link": "Session",
   "drawer_copy_raw": "Copy file link",
-  "versions_badge": "v{n}"
+  "versions_badge": "v{n}",
+  "compare_start": "Compare with the version before",
+  "compare_stop": "Stop comparing",
+  "compare_view": "Comparison",
+  "compare_pages": "Side by side",
+  "compare_text": "Changed text",
+  "compare_same": "The text is the same",
+  "filter_project": "Project",
+  "filter_all_projects": "All projects"
 }

@@ -28,6 +28,7 @@
     type KindFilter,
     kindCounts,
     kindLabel,
+    projectCounts,
     SORT_LABEL,
     SORTS,
     type Sort,
@@ -45,6 +46,7 @@
   let error = $state<string>();
   let query = $state(params.get('q') ?? '');
   let kind = $state<KindFilter>((params.get('kind') as KindFilter | null) ?? 'all');
+  let project = $state(params.get('project') ?? '');
   let sort = $state<Sort>(stored('artifact.sort', SORTS, 'newest'));
   let layout = $state<Layout>(stored('artifact.layout', ['grid', 'list'] as const, 'grid'));
   let selectedId = $state<string | undefined>(params.get('id') ?? undefined);
@@ -53,7 +55,7 @@
   let meta = $state<Meta>();
   let headerHeight = $state(0);
 
-  const visible = $derived(arrange(items, query, kind, sort));
+  const visible = $derived(arrange(items, query, kind, sort, project));
   const groups = $derived(groupByDay(visible, sort, now));
   const counts = $derived(kindCounts(items));
   const total = $derived(items.reduce((n, a) => n + a.size, 0));
@@ -63,6 +65,13 @@
     ...[...counts].map(([k, n]) => ({
       value: k,
       label: m.filter_kind_option({ label: kindLabel(k), count: n }),
+    })),
+  ]);
+  const projectOptions = $derived([
+    { value: '', label: m.filter_all_projects() },
+    ...projectCounts(items).map(([value, count]) => ({
+      value,
+      label: m.filter_kind_option({ label: value, count }),
     })),
   ]);
   const sortOptions = SORTS.map((value) => ({ value, label: SORT_LABEL[value]() }));
@@ -110,6 +119,7 @@
     const p = new URLSearchParams();
     if (query) p.set('q', query);
     if (kind !== 'all') p.set('kind', kind);
+    if (project) p.set('project', project);
     if (selectedId) p.set('id', selectedId);
     const qs = p.toString();
     history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
@@ -162,6 +172,9 @@
           />
         </div>
         <SelectButton label={m.filter_kind()} icon="filter" value={kind} options={kindOptions} onchange={(v) => (kind = v as KindFilter)} box="sm" />
+        {#if projectOptions.length > 1}
+          <SelectButton label={m.filter_project()} icon="folder" active={!!project} value={project} options={projectOptions} onchange={(v) => (project = v)} box="sm" />
+        {/if}
         <SelectButton label={m.sort_label()} icon="arrow-down" value={sort} options={sortOptions} onchange={(v) => (sort = v as Sort)} box="sm" />
         <IconButton
           icon={layout === 'grid' ? 'list' : 'layout-grid'}
@@ -194,6 +207,7 @@
         onAction={() => {
           query = '';
           kind = 'all';
+          project = '';
         }}
       />
     {:else}
