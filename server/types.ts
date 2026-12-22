@@ -6,6 +6,38 @@ export interface ArtifactFile {
   mtime: number;
 }
 
+export interface ArtifactRef {
+  kind: string;
+  title: string;
+  url: string;
+}
+
+export interface ArtifactVersion {
+  n: number;
+  at: number;
+  size: number;
+  entry: string;
+  note?: string;
+}
+
+export interface ArtifactMeta {
+  slug: string;
+  title?: string;
+  pageTitle: string;
+  project?: string;
+  session?: ArtifactRef;
+  refs: ArtifactRef[];
+  related: string[];
+  signature: string;
+  versions: ArtifactVersion[];
+}
+
+export interface RelatedArtifact {
+  id: string;
+  slug: string;
+  title: string;
+}
+
 export interface ArtifactSummary {
   id: string;
   title: string;
@@ -16,8 +48,15 @@ export interface ArtifactSummary {
   size: number;
   files: number;
   thumbnailable: boolean;
+  slug?: string;
+  project?: string;
+  versions?: number;
 }
 
 export interface ArtifactDetail extends ArtifactSummary {
   tree: ArtifactFile[];
+  history?: ArtifactVersion[];
+  session?: ArtifactRef;
+  refs?: ArtifactRef[];
+  related?: RelatedArtifact[];
 }

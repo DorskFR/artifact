@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from './app.ts';
+import { Store } from './store.ts';
 
 let dir: string;
 let server: Server;
@@ -16,7 +17,11 @@ beforeEach(async () => {
   await writeFile(join(dir, 'dist', 'index.html'), '<!doctype html>');
   await writeFile(join(dir, 'dist', '_ui', 'favicon.svg'), '<svg/>');
   await writeFile(join(dir, 'dist', '_ui', 'immutable', 'app.js'), '');
+  const store = new Store({ data: dir, now: () => Date.now(), log: () => undefined });
+  await store.open();
   const handle = createHandler({
+    store,
+    changed: () => undefined,
     root: join(dir, 'a'),
     dist: join(dir, 'dist'),
     version: '1.2.3',
@@ -60,5 +65,50 @@ describe('createHandler', () => {
   it('refuses traversal and writes', async () => {
     expect((await fetch(`${base}/_ui/..%2f..%2fetc/passwd`)).status).toBe(404);
     expect((await fetch(`${base}/version`, { method: 'PUT' })).status).toBe(405);
+  });
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const writer = { 'x-artifact-writer': '1' };
+  const ID = 'c'.repeat(32);
+
+  it('refuses management calls without the writer header', async () => {
+    for (const path of [
+      '/_api/publish',
+      `/_api/artifacts/${ID}/edit`,
+      `/_api/artifacts/${ID}/restore`,
+    ]) {
+      expect((await post(path, {})).status).toBe(403);
+      expect((await post(path, {}, { 'x-artifact-writer': '0' })).status).toBe(403);
+    }
+  });
+
+  it('publishes and serves the readable address', async () => {
+    await mkdir(join(dir, '_staging', ID));
+    await writeFile(join(dir, '_staging', ID, 'index.html'), '<title>Disk plan</title>');
+    const made = await post('/_api/publish', { staging: ID, project: 'infra' }, writer);
+    expect(await made.json()).toEqual({ id: ID, slug: 'disk-plan', version: 1 });
+    expect((await fetch(`${base}/p/disk-plan`)).status).toBe(200);
+    expect((await fetch(`${base}/p/${ID}`)).status).toBe(200);
+    expect((await fetch(`${base}/p/nope`)).status).toBe(404);
+    expect((await fetch(`${base}/p/${'d'.repeat(32)}`)).status).toBe(404);
+    const a = await (await fetch(`${base}/_api/artifacts/disk-plan`)).json();
+    expect(a).toMatchObject({ id: ID, title: 'Disk plan', project: 'infra', versions: 1 });
+    expect(a.history).toHaveLength(1);
+  });
+
+  it('answers bad input with a client error', async () => {
+    expect((await post('/_api/publish', { staging: '../a' }, writer)).status).toBe(400);
+    expect((await post('/_api/publish', [], writer)).status).toBe(400);
+    const plain = await fetch(`${base}/_api/publish`, {
+      method: 'POST',
+      headers: writer,
+      body: '{}',
+    });
+    expect(plain.status).toBe(415);
   });
 });

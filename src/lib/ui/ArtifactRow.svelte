@@ -2,10 +2,10 @@
   import { Artwork, Badge, IconButton, Text, Timestamp } from '@dorsk/tsumikit';
   import {
     type ArtifactSummary,
-    entryUrl,
     formatBytes,
     KIND_ICON,
     kindLabel,
+    pageUrl,
     thumbUrl,
   } from '../view.ts';
   import { m } from '../paraglide/messages.js';
@@ -14,7 +14,7 @@
 </script>
 
 <li class="row">
-  <a class="thumb" href={entryUrl(a)} target="_blank" rel="noopener" tabindex="-1">
+  <a class="thumb" href={pageUrl(a)} target="_blank" rel="noopener" tabindex="-1">
     <Artwork
       src={a.thumbnailable ? thumbUrl(a) : null}
       alt=""
@@ -26,8 +26,8 @@
     />
   </a>
   <div class="main">
-    <a class="title" href={entryUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
-    <Text size="xs" tone="faint" mono truncate>{a.id}</Text>
+    <a class="title" href={pageUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
+    <Text size="xs" tone="faint" mono truncate>{a.slug ?? a.id}</Text>
   </div>
   <span class="kind"><Badge size="xs" icon={KIND_ICON[a.kind]}>{kindLabel(a.kind)}</Badge></span>
   <Text size="sm" tone="muted" class="when"><Timestamp value={a.created} mode="datetime" details /></Text>

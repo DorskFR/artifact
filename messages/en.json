@@ -70,5 +70,18 @@
   "fact_size": "Size",
   "fact_id": "Id",
   "files_heading": "Files",
-  "files_error": "Could not load the file list."
+  "files_error": "Could not load the file list.",
+  "view_all": "All artifacts",
+  "versions_heading": "Versions",
+  "version_n": "Version {n}",
+  "version_latest": "Version {n} (latest)",
+  "missing_title": "No such artifact",
+  "missing_description": "It may have been removed.",
+  "origins_heading": "Came from",
+  "related_heading": "Related",
+  "fact_project": "Project",
+  "fact_address": "Address",
+  "session_link": "Session",
+  "drawer_copy_raw": "Copy file link",
+  "versions_badge": "v{n}"
 }

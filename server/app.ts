@@ -2,7 +2,8 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
-import { ID_RE, readArtifact } from './index.ts';
+import { describe, ID_RE, readArtifact } from './index.ts';
+import { type Edit, type Publish, type Store, StoreError } from './store.ts';
 import type { ArtifactSummary } from './types.ts';
 
 export interface AppDeps {
@@ -11,6 +12,8 @@ export interface AppDeps {
   version: string;
   hmmEndpoint: string;
   artifacts: () => Promise<ArtifactSummary[]>;
+  store: Store;
+  changed: () => void;
   thumb: (a: ArtifactSummary) => Promise<string | undefined>;
 }
 
@@ -44,14 +47,52 @@ async function sendFile(res: ServerResponse, path: string, cache: string) {
   return true;
 }
 
+const BODY_MAX = 256 * 1024;
+
+async function body(req: IncomingMessage): Promise<unknown> {
+  if (!req.headers['content-type']?.startsWith('application/json'))
+    throw new StoreError(415, 'expected JSON');
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > BODY_MAX) throw new StoreError(413, 'too large');
+  }
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+  } catch {}
+  throw new StoreError(400, 'invalid JSON');
+}
+
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export function createHandler(deps: AppDeps) {
-  const { root, dist, version, hmmEndpoint, artifacts, thumb } = deps;
+  const { root, dist, version, hmmEndpoint, artifacts, thumb, store, changed } = deps;
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
+    if (req.method === 'POST') {
+      // nginx sets this header from the verified client certificate and overwrites any sent value.
+      if (req.headers['x-artifact-writer'] !== '1') return json(res, 403, { error: 'forbidden' });
+      const action = /^\/_api\/(?:publish|artifacts\/([^/]+)\/(edit|restore))$/.exec(path);
+      if (!action) return json(res, 404, { error: 'not found' });
+      try {
+        const input = await body(req);
+        const [, key = '', verb] = action;
+        const out =
+          verb === 'edit'
+            ? await store.edit(key, input as Edit)
+            : verb === 'restore'
+              ? await store.restore(key)
+              : await store.publish(input as Publish);
+        changed();
+        return json(res, 200, out);
+      } catch (err) {
+        if (err instanceof StoreError) return json(res, err.status, { error: err.message });
+        throw err;
+      }
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method' });
 
     if (path === '/healthz') return json(res, 200, { ok: true });
@@ -62,8 +103,18 @@ export function createHandler(deps: AppDeps) {
 
     const detail = /^\/_api\/artifacts\/([^/]+)$/.exec(path)?.[1];
     if (detail) {
-      const a = await readArtifact(root, detail);
-      return a ? json(res, 200, a) : json(res, 404, { error: 'not found' });
+      const id = store.resolve(detail);
+      const a = id && (await readArtifact(root, id));
+      const meta = a ? store.meta(a.id) : undefined;
+      return a
+        ? json(res, 200, {
+            ...describe(a, meta),
+            history: meta?.versions ?? [],
+            session: meta?.session,
+            refs: meta?.refs ?? [],
+            related: store.related(a.id),
+          })
+        : json(res, 404, { error: 'not found' });
     }
 
     const thumbId = /^\/_api\/thumbs\/([^/]+)$/.exec(path)?.[1];
@@ -83,6 +134,14 @@ export function createHandler(deps: AppDeps) {
       const cache = path.startsWith('/_ui/immutable/') ? IMMUTABLE : 'no-cache';
       if (file.startsWith(`${dist}/`) && (await sendFile(res, file, cache))) return;
       return json(res, 404, { error: 'not found' });
+    }
+
+    const page = /^\/p\/([^/]+)$/.exec(path)?.[1];
+    if (page) {
+      const id = store.resolve(page);
+      if (!id || !(await stat(join(root, id)).catch(() => undefined)))
+        return json(res, 404, { error: 'not found' });
+      if (await sendFile(res, join(dist, 'index.html'), 'no-cache')) return;
     }
 
     if (path === '/' || path === '/index.html') {

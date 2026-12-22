@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createHandler } from './app.ts';
 import { systemClock } from './clock.ts';
 import { listArtifacts } from './index.ts';
 import { Listing } from './listing.ts';
 import { errorText, log } from './log.ts';
+import { Store } from './store.ts';
 import { Thumbnailer } from './thumbs.ts';
 
 const env = process.env;
@@ -22,7 +23,9 @@ const thumbs = new Thumbnailer({
   chromium: env.CHROMIUM ?? '/usr/bin/chromium-headless-shell',
   pdftoppm: env.PDFTOPPM ?? '/usr/bin/pdftoppm',
 });
-const listing = new Listing(() => listArtifacts(ROOT), systemClock);
+const store = new Store({ data: dirname(resolve(ROOT)), now: systemClock, log });
+await store.open();
+const listing = new Listing(() => listArtifacts(ROOT, (id) => store.meta(id)), systemClock);
 
 const handle = createHandler({
   root: ROOT,
@@ -30,11 +33,15 @@ const handle = createHandler({
   version,
   hmmEndpoint: env.ARTIFACT_HMM_ENDPOINT ?? '',
   artifacts: () => listing.get(),
+  store,
+  changed: () => listing.clear(),
   thumb: (a) => thumbs.get(a),
 });
 
 async function warm() {
   try {
+    await store.sweep();
+    listing.clear();
     for (const a of await listing.get()) await thumbs.get(a);
   } catch (err) {
     log('error', 'warm failed', { error: errorText(err) });
