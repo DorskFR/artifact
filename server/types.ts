@@ -28,7 +28,6 @@ export interface ArtifactMeta {
   session?: ArtifactRef;
   refs: ArtifactRef[];
   related: string[];
-  signature: string;
   versions: ArtifactVersion[];
 }
 

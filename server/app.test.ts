@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from './app.ts';
+import { sha } from './store.test-util.ts';
 import { Store } from './store.ts';
 
 let dir: string;
@@ -80,6 +81,7 @@ describe('createHandler', () => {
     for (const path of [
       '/_api/publish',
       `/_api/artifacts/${ID}/edit`,
+      `/_api/artifacts/${ID}/remove`,
       `/_api/artifacts/${ID}/restore`,
     ]) {
       expect((await post(path, {})).status).toBe(403);
@@ -90,7 +92,11 @@ describe('createHandler', () => {
   it('publishes and serves the readable address', async () => {
     await mkdir(join(dir, '_staging', ID));
     await writeFile(join(dir, '_staging', ID, 'index.html'), '<title>Disk plan</title>');
-    const made = await post('/_api/publish', { staging: ID, project: 'infra' }, writer);
+    const made = await post(
+      '/_api/publish',
+      { staging: ID, files: { 'index.html': sha('<title>Disk plan</title>') }, project: 'infra' },
+      writer,
+    );
     expect(await made.json()).toEqual({ id: ID, slug: 'disk-plan', version: 1 });
     expect((await fetch(`${base}/p/disk-plan`)).status).toBe(200);
     expect((await fetch(`${base}/p/${ID}`)).status).toBe(200);

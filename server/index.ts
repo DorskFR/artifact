@@ -124,33 +124,36 @@ export async function walk(dir: string, prefix = ''): Promise<ArtifactFile[]> {
 
 const titles = new Map<string, { mtime: number; title: string | undefined }>();
 
-async function titleFor(root: string, id: string, entry: string, kind: Kind, mtime: number) {
-  const key = `${id}/${entry}`;
+async function titleFor(dir: string, entry: string, kind: Kind, mtime: number) {
+  const key = join(dir, entry);
   const hit = titles.get(key);
   if (hit && hit.mtime === mtime) return hit.title;
   let title: string | undefined;
   if (kind === 'html' || kind === 'markdown') {
-    title = extractTitle(kind, await readHead(join(root, id, entry)).catch(() => ''));
+    title = extractTitle(kind, await readHead(key).catch(() => ''));
   }
   titles.set(key, { mtime, title });
   return title;
 }
 
 export async function readArtifact(root: string, id: string): Promise<ArtifactDetail | undefined> {
-  if (!ID_RE.test(id)) return undefined;
-  const tree = await walk(join(root, id)).catch(() => undefined);
+  return ID_RE.test(id) ? inspect(join(root, id), id) : undefined;
+}
+
+export async function inspect(dir: string, id: string): Promise<ArtifactDetail | undefined> {
+  const tree = await walk(dir).catch(() => undefined);
   if (!tree) return undefined;
   tree.sort((a, b) => a.path.localeCompare(b.path));
   const entry = pickEntry(tree.map((f) => f.path)) ?? '';
   const entryFile = tree.find((f) => f.path === entry);
   const kind = entry ? kindOf(entry) : 'other';
   const mtimes = tree.map((f) => f.mtime);
-  const dirStat = await stat(join(root, id));
+  const dirStat = await stat(dir);
   const created = mtimes.length ? Math.min(...mtimes) : Math.floor(dirStat.mtimeMs);
   const updated = mtimes.length ? Math.max(...mtimes) : created;
   const fallback = entry && entry !== 'index.html' ? entry.split('/').pop() : undefined;
   const title =
-    (entryFile && (await titleFor(root, id, entry, kind, entryFile.mtime))) || fallback || id;
+    (entryFile && (await titleFor(dir, entry, kind, entryFile.mtime))) || fallback || id;
   return {
     id,
     title,
@@ -175,6 +178,7 @@ export function describe<T extends ArtifactSummary>(a: T, meta: ArtifactMeta | u
     ...(project ? { project } : {}),
     versions: versions.length,
     created: Math.min(a.created, versions[0]?.at ?? a.created),
+    updated: versions.at(-1)?.at ?? a.updated,
   };
 }
 
@@ -183,7 +187,7 @@ export async function listArtifacts(
   metaOf: (id: string) => ArtifactMeta | undefined = () => undefined,
 ): Promise<ArtifactSummary[]> {
   const ids = (await readdir(root, { withFileTypes: true }))
-    .filter((d) => d.isDirectory() && ID_RE.test(d.name))
+    .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && ID_RE.test(d.name))
     .map((d) => d.name);
   const all = await Promise.all(ids.map((id) => readArtifact(root, id)));
   return all

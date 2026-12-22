@@ -47,7 +47,7 @@ async function sendFile(res: ServerResponse, path: string, cache: string) {
   return true;
 }
 
-const BODY_MAX = 256 * 1024;
+const BODY_MAX = 4 * 1024 * 1024;
 
 async function body(req: IncomingMessage): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json'))
@@ -75,7 +75,7 @@ export function createHandler(deps: AppDeps) {
     if (req.method === 'POST') {
       // nginx sets this header from the verified client certificate and overwrites any sent value.
       if (req.headers['x-artifact-writer'] !== '1') return json(res, 403, { error: 'forbidden' });
-      const action = /^\/_api\/(?:publish|artifacts\/([^/]+)\/(edit|restore))$/.exec(path);
+      const action = /^\/_api\/(?:publish|artifacts\/([^/]+)\/(edit|remove|restore))$/.exec(path);
       if (!action) return json(res, 404, { error: 'not found' });
       try {
         const input = await body(req);
@@ -83,9 +83,11 @@ export function createHandler(deps: AppDeps) {
         const out =
           verb === 'edit'
             ? await store.edit(key, input as Edit)
-            : verb === 'restore'
-              ? await store.restore(key)
-              : await store.publish(input as Publish);
+            : verb === 'remove'
+              ? await store.remove(key)
+              : verb === 'restore'
+                ? await store.restore(key)
+                : await store.publish(input as Publish);
         changed();
         return json(res, 200, out);
       } catch (err) {

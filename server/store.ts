@@ -2,20 +2,28 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   link,
+  lstat,
   mkdir,
   readdir,
   readFile,
+  readlink,
   rename,
   rm,
   stat,
-  unlink,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Clock } from './clock.ts';
-import { ID_RE, readArtifact, walk } from './index.ts';
+import { ID_RE, inspect, walk } from './index.ts';
 import { errorText, type Log } from './log.ts';
-import type { ArtifactFile, ArtifactMeta, ArtifactRef, RelatedArtifact } from './types.ts';
+import type {
+  ArtifactFile,
+  ArtifactMeta,
+  ArtifactRef,
+  ArtifactVersion,
+  RelatedArtifact,
+} from './types.ts';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SLUG_MAX = 60;
@@ -40,7 +48,11 @@ export interface Edit {
 
 export interface Publish extends Edit {
   staging: string;
+  /** SHA-256 of every uploaded file, by path. */
+  files: Record<string, string>;
   to?: string;
+  /** Fixed id: updated when it exists, created otherwise. */
+  id?: string;
   note?: string;
 }
 
@@ -48,7 +60,6 @@ export interface StoreConfig {
   data: string;
   now: Clock;
   log: Log;
-  settleMs?: number;
   trashMs?: number;
 }
 
@@ -98,6 +109,13 @@ const signature = (tree: readonly ArtifactFile[]) => {
   return h.digest('hex');
 };
 
+function manifest(v: unknown): Map<string, string> {
+  const files = Object.entries((v ?? {}) as Record<string, unknown>);
+  if (!files.length || !files.every(([, h]) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h)))
+    throw new StoreError(400, 'invalid file list');
+  return new Map(files as [string, string][]);
+}
+
 async function digest(path: string): Promise<string> {
   const h = createHash('sha256');
   for await (const chunk of createReadStream(path)) h.update(chunk as Buffer);
@@ -110,10 +128,15 @@ const exists = (path: string) =>
     () => false,
   );
 
-/** Artifact history: `a/<id>` is live, `v/<id>/<n>` are hard-linked snapshots, `meta/<id>.json` describes both. */
+const present = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+/** `v/<id>/<n>` are complete, unchanging versions; `a/<id>` links to the latest; `meta/<id>.json` describes them. */
 export class Store {
   readonly #c: StoreConfig;
-  readonly #settle: number;
   readonly #trash: number;
   readonly #meta = new Map<string, ArtifactMeta>();
   readonly #slugs = new Map<string, string>();
@@ -121,7 +144,6 @@ export class Store {
 
   constructor(config: StoreConfig) {
     this.#c = config;
-    this.#settle = config.settleMs ?? 5 * 60_000;
     this.#trash = config.trashMs ?? 30 * DAY;
   }
 
@@ -138,11 +160,11 @@ export class Store {
   async open() {
     for (const d of ['a', 'v', 'meta', '_staging', '.swap', '.trash'])
       await mkdir(this.#dir(d), { recursive: true });
-    for (const id of await readdir(this.#dir('.swap'))) {
-      if (!ID_RE.test(id)) await rm(this.#dir('.swap', id), { recursive: true });
-      else if (await exists(this.#dir('a', id)))
-        await rm(this.#dir('.swap', id), { recursive: true });
-      else await rename(this.#dir('.swap', id), this.#dir('a', id));
+    for (const name of await readdir(this.#dir('.swap'))) {
+      const from = this.#dir('.swap', name);
+      if (ID_RE.test(name) && !(await present(this.#dir('a', name))))
+        await rename(from, this.#dir('a', name));
+      else await rm(from, { recursive: true, force: true });
     }
     for (const name of await readdir(this.#dir('meta'))) {
       if (!name.endsWith('.json')) continue;
@@ -150,6 +172,22 @@ export class Store {
       if (ID_RE.test(id))
         this.#index(id, JSON.parse(await readFile(this.#dir('meta', name), 'utf8')));
     }
+    for (const ent of await readdir(this.#dir('a'), { withFileTypes: true }))
+      if (ent.isDirectory() && ID_RE.test(ent.name))
+        await this.#adopt(ent.name).catch((err) =>
+          this.#c.log('error', 'not adopted', { id: ent.name, error: errorText(err) }),
+        );
+    for (const [id, meta] of this.#meta) await this.#repair(id, meta);
+  }
+
+  async #repair(id: string, meta: ArtifactMeta) {
+    const last = meta.versions.at(-1)?.n ?? 0;
+    for (const n of await readdir(this.#dir('v', id)).catch(() => []))
+      if (Number(n) > last) await rm(this.#dir('v', id, n), { recursive: true });
+    if (!(await exists(this.#dir('v', id, String(last)))))
+      return this.#c.log('error', 'latest version missing', { id, version: last });
+    const to = await readlink(this.#dir('a', id)).catch(() => '');
+    if (to !== join('..', 'v', id, String(last))) await this.#switch(id, last);
   }
 
   meta(id: string): ArtifactMeta | undefined {
@@ -222,86 +260,75 @@ export class Store {
     return next;
   }
 
-  async #linkTree(from: string, to: string, tree: readonly ArtifactFile[]) {
-    const tmp = this.#dir('.swap', `snap-${randomBytes(8).toString('hex')}`);
-    await mkdir(tmp, { recursive: true });
-    for (const f of tree) {
-      await mkdir(dirname(join(tmp, f.path)), { recursive: true });
-      await link(join(from, f.path), join(tmp, f.path));
+  async #switch(id: string, n: number) {
+    const tmp = this.#dir('.swap', `link-${randomBytes(8).toString('hex')}`);
+    await symlink(join('..', 'v', id, String(n)), tmp);
+    await rename(tmp, this.#dir('a', id));
+  }
+
+  async #version(id: string, n: number, dir: string, at?: number, note?: string) {
+    const seen = await inspect(dir, id);
+    if (!seen) throw new StoreError(500, 'version not readable');
+    const version: ArtifactVersion = {
+      n,
+      at: at ?? seen.updated,
+      size: seen.size,
+      entry: seen.entry,
+      ...(note ? { note } : {}),
+    };
+    return { version, title: seen.title };
+  }
+
+  /** Turns a plain directory in `a/` into versions. Only done at startup, when nothing else writes. */
+  async #adopt(id: string) {
+    const live = this.#dir('a', id);
+    const tree = await walk(live);
+    if (!tree.length) return;
+    const old = this.#meta.get(id);
+    const last = old?.versions.at(-1);
+    const kept = last ? await walk(this.#dir('v', id, String(last.n))).catch(() => []) : [];
+    let n = last?.n ?? 0;
+    if (!last || signature(kept) !== signature(tree)) {
+      n += 1;
+      const tmp = this.#dir('.swap', `new-${randomBytes(8).toString('hex')}`);
+      for (const f of tree) await this.#link(live, tmp, f.path);
+      const { version, title } = await this.#version(id, n, tmp);
+      await this.#place(tmp, id, n);
+      await this.#save(id, {
+        ...(old ?? this.#blank(this.#freeSlug(slugify(title === id ? '' : title), id))),
+        pageTitle: title,
+        versions: [...(old?.versions ?? []), version],
+      });
     }
+    await rename(live, this.#dir('.swap', id));
+    await this.#switch(id, n);
+    await rm(this.#dir('.swap', id), { recursive: true });
+  }
+
+  #blank(slug: string): ArtifactMeta {
+    return { slug, pageTitle: '', refs: [], related: [], versions: [] };
+  }
+
+  async #link(from: string, to: string, path: string) {
+    await mkdir(dirname(join(to, path)), { recursive: true });
+    await link(join(from, path), join(to, path));
+  }
+
+  async #place(tmp: string, id: string, n: number) {
+    const to = this.#dir('v', id, String(n));
+    if (this.#meta.get(id)?.versions.some((v) => v.n >= n)) throw new Error('version exists');
     await mkdir(dirname(to), { recursive: true });
+    // Only an interrupted publish can have left something here.
     await rm(to, { recursive: true, force: true });
     await rename(tmp, to);
   }
 
-  async #record(id: string, opts: { note?: string; force?: boolean } = {}) {
-    const live = await readArtifact(this.#dir('a'), id);
-    if (!live?.tree.length) return this.#meta.get(id);
-    const sig = signature(live.tree);
-    const old = this.#meta.get(id);
-    if (old?.signature === sig) return old;
-    if (!opts.force && this.#c.now() - live.updated < this.#settle) return old;
-    const n = (old?.versions.at(-1)?.n ?? 0) + 1;
-    await this.#linkTree(this.#dir('a', id), this.#dir('v', id, String(n)), live.tree);
-    const meta: ArtifactMeta = {
-      ...(old ?? {
-        slug: this.#freeSlug(slugify(live.title === id ? '' : live.title), id),
-        refs: [],
-        related: [],
-      }),
-      pageTitle: live.title,
-      signature: sig,
-      versions: [
-        ...(old?.versions ?? []),
-        {
-          n,
-          at: live.updated,
-          size: live.size,
-          entry: live.entry,
-          ...(opts.note ? { note: opts.note } : {}),
-        },
-      ],
-    };
-    await this.#save(id, meta);
-    return meta;
-  }
-
-  /** Records settled changes made by direct uploads, retires removed artifacts and drops leftovers. */
+  /** Drops uploads never published and removed artifacts past their time. */
   sweep(): Promise<void> {
     return this.#serial(async () => {
-      const root = this.#dir('a');
-      const live = (await readdir(root, { withFileTypes: true }))
-        .filter((d) => d.isDirectory() && ID_RE.test(d.name))
-        .map((d) => d.name);
-      for (const id of live) {
-        try {
-          await this.#record(id);
-        } catch (err) {
-          this.#c.log('error', 'record failed', { id, error: errorText(err) });
-        }
-      }
-      const present = new Set(live);
-      const gone = [...this.#meta.keys()].filter((id) => !present.has(id));
-      // A broken or half-mounted volume looks like a mass removal.
-      if (gone.length > 10 && gone.length > this.#meta.size / 4)
-        this.#c.log('error', 'too many artifacts missing, removal skipped', { count: gone.length });
-      else for (const id of gone) await this.#retire(id);
       await this.#expire('.trash', this.#trash);
       await this.#expire('_staging', DAY);
     });
-  }
-
-  async #retire(id: string) {
-    const meta = this.#meta.get(id);
-    if (!meta) return;
-    const bin = this.#dir('.trash', id);
-    await rm(bin, { recursive: true, force: true });
-    await mkdir(bin, { recursive: true });
-    if (await exists(this.#dir('v', id))) await rename(this.#dir('v', id), join(bin, 'v'));
-    await rename(this.#dir('meta', `${id}.json`), join(bin, 'meta.json'));
-    this.#meta.delete(id);
-    this.#slugs.delete(meta.slug);
-    this.#c.log('info', 'artifact removed', { id, slug: meta.slug });
   }
 
   async #expire(dir: string, ageMs: number) {
@@ -313,68 +340,98 @@ export class Store {
     }
   }
 
+  #target(p: Publish): { id: string; fresh: boolean } {
+    if (p.to !== undefined) {
+      const id = this.resolve(String(p.to));
+      if (!id || !this.#meta.has(id)) throw new StoreError(404, 'no such artifact');
+      return { id, fresh: false };
+    }
+    const id = p.id ?? p.staging;
+    if (typeof id !== 'string' || !ID_RE.test(id)) throw new StoreError(400, 'invalid id');
+    return { id, fresh: !this.#meta.has(id) };
+  }
+
+  /** Builds the whole version aside, then shows it by replacing one link. */
   publish(p: Publish): Promise<{ id: string; slug: string; version: number }> {
     return this.#serial(async () => {
       if (typeof p.staging !== 'string' || !ID_RE.test(p.staging))
         throw new StoreError(400, 'invalid staging id');
-      const staged = this.#dir('_staging', p.staging);
-      const tree = await walk(staged).catch(() => []);
-      if (!tree.length) throw new StoreError(400, 'nothing was uploaded');
+      const wanted = manifest(p.files);
       const note = text(p.note, 'note', 300);
-      const id = p.to === undefined ? p.staging : this.resolve(String(p.to));
-      const live = id && this.#dir('a', id);
-      if (!id || !live || (p.to !== undefined && !(await exists(live))))
-        throw new StoreError(404, 'no such artifact');
-      if (p.to === undefined && (await exists(live))) throw new StoreError(409, 'id already used');
+      const { id, fresh } = this.#target(p);
+      if (fresh && (await exists(this.#dir('.trash', id))))
+        throw new StoreError(409, 'this artifact was removed: restore it first');
+      const old = this.#meta.get(id) ?? this.#blank('');
+      this.#edited(id, old, p);
 
-      const before = p.to === undefined ? undefined : await this.#record(id, { force: true });
-      const blank: ArtifactMeta = {
-        slug: '',
-        pageTitle: '',
-        signature: '',
-        refs: [],
-        related: [],
-        versions: [],
-      };
-      this.#edited(id, before ?? blank, p);
+      const staged = this.#dir('_staging', p.staging);
+      const present = new Set((await walk(staged).catch(() => [])).map((f) => f.path));
+      if (present.size !== wanted.size || [...wanted.keys()].some((path) => !present.has(path)))
+        throw new StoreError(400, 'upload incomplete: files are missing or unexpected');
 
-      if (before) {
-        const old = new Map((await walk(live)).map((f) => [f.path, f]));
-        let same = old.size === tree.length;
-        for (const f of tree) {
-          const a = join(live, f.path);
-          const b = join(staged, f.path);
-          if (old.get(f.path)?.size === f.size && (await digest(a)) === (await digest(b))) {
-            await unlink(b);
-            await link(a, b);
-          } else same = false;
+      const last = old.versions.at(-1);
+      const before = last && this.#dir('v', id, String(last.n));
+      const had = new Set(before ? (await walk(before)).map((f) => f.path) : []);
+      const tmp = this.#dir('.swap', `new-${randomBytes(8).toString('hex')}`);
+      let same = had.size === wanted.size;
+      try {
+        for (const [path, hash] of wanted) {
+          if (before && had.has(path) && (await digest(join(before, path))) === hash) {
+            await this.#link(before, tmp, path);
+            continue;
+          }
+          same = false;
+          await this.#link(staged, tmp, path);
+          if ((await digest(join(tmp, path))) !== hash)
+            throw new StoreError(400, `upload incomplete: ${path} does not match its checksum`);
         }
-        if (same) await rm(staged, { recursive: true });
-        else {
-          await rename(live, this.#dir('.swap', id));
-          await rename(staged, live);
-          await rm(this.#dir('.swap', id), { recursive: true });
-        }
-      } else await rename(staged, live);
-
-      const recorded = await this.#record(id, { force: true, ...(note ? { note } : {}) });
-      if (!recorded) throw new StoreError(500, 'not recorded');
-      const named =
-        !before && !p.slug && p.title ? this.#freeSlug(slugify(p.title), id) : recorded.slug;
-      const meta = this.#edited(id, { ...recorded, slug: named }, p);
-      await this.#save(id, meta);
+        if (!same) {
+          const n = (last?.n ?? 0) + 1;
+          const { version, title } = await this.#version(id, n, tmp, this.#c.now(), note);
+          const slug =
+            old.slug || this.#freeSlug(slugify(p.title ?? (title === id ? '' : title)), id);
+          const next = { ...old, slug, pageTitle: title, versions: [...old.versions, version] };
+          await this.#place(tmp, id, n);
+          await this.#save(id, this.#edited(id, next, p));
+          await this.#switch(id, n);
+        } else await this.#save(id, this.#edited(id, old, p));
+      } finally {
+        await rm(tmp, { recursive: true, force: true });
+      }
+      await rm(staged, { recursive: true, force: true });
+      const meta = this.#meta.get(id) ?? old;
       return { id, slug: meta.slug, version: meta.versions.at(-1)?.n ?? 1 };
     });
   }
 
   edit(key: string, e: Edit): Promise<{ id: string; slug: string }> {
     return this.#serial(async () => {
-      const id = this.resolve(key);
-      const meta = id && this.#meta.get(id);
-      if (!id || !meta) throw new StoreError(404, 'no such artifact');
+      const { id, meta } = this.#known(key);
       const next = this.#edited(id, meta, e);
       await this.#save(id, next);
       return { id, slug: next.slug };
+    });
+  }
+
+  #known(key: string): { id: string; meta: ArtifactMeta } {
+    const id = this.resolve(key);
+    const meta = id && this.#meta.get(id);
+    if (!id || !meta) throw new StoreError(404, 'no such artifact');
+    return { id, meta };
+  }
+
+  remove(key: string): Promise<{ id: string; slug: string }> {
+    return this.#serial(async () => {
+      const { id, meta } = this.#known(key);
+      const bin = this.#dir('.trash', id);
+      await mkdir(bin, { recursive: true });
+      await rm(this.#dir('a', id), { force: true });
+      await rename(this.#dir('v', id), join(bin, 'v'));
+      await rename(this.#dir('meta', `${id}.json`), join(bin, 'meta.json'));
+      this.#meta.delete(id);
+      this.#slugs.delete(meta.slug);
+      this.#c.log('info', 'artifact removed', { id, slug: meta.slug });
+      return { id, slug: meta.slug };
     });
   }
 
@@ -383,14 +440,13 @@ export class Store {
       const bin = this.#dir('.trash', id);
       if (!ID_RE.test(id) || !(await exists(join(bin, 'meta.json'))))
         throw new StoreError(404, 'not in the trash');
-      if (await exists(this.#dir('a', id))) throw new StoreError(409, 'artifact exists');
       const meta: ArtifactMeta = JSON.parse(await readFile(join(bin, 'meta.json'), 'utf8'));
-      const last = join(bin, 'v', String(meta.versions.at(-1)?.n));
-      await this.#linkTree(last, this.#dir('a', id), await walk(last));
+      const slug = this.#freeSlug(meta.slug, id);
       await rename(join(bin, 'v'), this.#dir('v', id));
-      await this.#save(id, { ...meta, slug: this.#freeSlug(meta.slug, id) });
+      await this.#save(id, { ...meta, slug });
+      await this.#switch(id, meta.versions.at(-1)?.n ?? 1);
       await rm(bin, { recursive: true });
-      return { id, slug: this.#meta.get(id)?.slug ?? meta.slug };
+      return { id, slug };
     });
   }
 }
