@@ -5,6 +5,7 @@
     Button,
     CopyButton,
     Drawer,
+    Link,
     Spinner,
     Stack,
     Text,
@@ -19,7 +20,9 @@
     formatBytes,
     KIND_ICON,
     kindLabel,
+    pageUrl,
     thumbUrl,
+    versionLabel,
   } from '../view.ts';
   import { m } from '../paraglide/messages.js';
 
@@ -48,13 +51,19 @@
     };
   });
 
-  const link = $derived(summary ? new URL(entryUrl(summary), location.origin).href : '');
+  const history = $derived([...(detail?.history ?? [])].reverse());
+  const origins = $derived(
+    detail
+      ? [...(detail.refs ?? []), ...(detail.session ? [detail.session] : [])]
+      : [],
+  );
+  const link = $derived(summary ? new URL(pageUrl(summary), location.origin).href : '');
 </script>
 
 <Drawer open={!!summary} title={summary?.title ?? ''} icon={summary ? KIND_ICON[summary.kind] : undefined} width="min(560px, 100vw)" {onclose}>
   {#if summary}
     <Stack gap="var(--sp-4)">
-      <a href={entryUrl(summary)} target="_blank" rel="noopener" class="preview">
+      <a href={pageUrl(summary)} target="_blank" rel="noopener" class="preview">
         <Artwork
           src={summary.thumbnailable ? thumbUrl(summary) : null}
           alt={summary.title}
@@ -65,12 +74,17 @@
         />
       </a>
       <div class="actions">
-        <Button variant="primary" as="a" href={entryUrl(summary)} target="_blank" rel="noopener">{m.drawer_open()}</Button>
+        <Button variant="primary" as="a" href={pageUrl(summary)} target="_blank" rel="noopener">{m.drawer_open()}</Button>
         <CopyButton text={link} label={m.drawer_copy_link()} showLabel />
+        <CopyButton text={new URL(entryUrl(summary), location.origin).href} label={m.drawer_copy_raw()} showLabel />
       </div>
       <dl class="facts">
         <dt>{m.fact_kind()}</dt>
         <dd><Badge size="sm" icon={KIND_ICON[summary.kind]}>{kindLabel(summary.kind)}</Badge></dd>
+        {#if summary.project}
+          <dt>{m.fact_project()}</dt>
+          <dd>{summary.project}</dd>
+        {/if}
         <dt>{m.fact_uploaded()}</dt>
         <dd><Timestamp value={summary.created} mode="datetime" details /></dd>
         {#if summary.updated - summary.created > 60_000}
@@ -82,6 +96,42 @@
         <dt>{m.fact_id()}</dt>
         <dd><Text mono size="sm">{summary.id}</Text></dd>
       </dl>
+      {#if origins.length}
+        <section>
+          <Text variant="eyebrow" tone="muted">{m.origins_heading()}</Text>
+          <ul class="links">
+            {#each origins as r (r.url)}
+              <li>
+                <Badge size="xs">{r.kind}</Badge>
+                <Link href={r.url} target="_blank" rel="noopener">{r.title}</Link>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if history.length > 1}
+        <section>
+          <Text variant="eyebrow" tone="muted">{m.versions_heading()}</Text>
+          <ul class="links">
+            {#each history as v (v.n)}
+              <li>
+                <Link href={pageUrl(summary, v.n === history[0]?.n ? undefined : v.n)}>{versionLabel(v, history[0]?.n)}</Link>
+                <Text size="xs" tone="faint"><Timestamp value={v.at} mode="datetime" /></Text>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if detail?.related?.length}
+        <section>
+          <Text variant="eyebrow" tone="muted">{m.related_heading()}</Text>
+          <ul class="links">
+            {#each detail.related as r (r.id)}
+              <li><Link href={pageUrl(r)}>{r.title}</Link></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
       <section>
         <Text variant="eyebrow" tone="muted">{m.files_heading()}</Text>
         {#if failed}
@@ -128,6 +178,18 @@
   .facts dd {
     margin: 0;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .links {
+    list-style: none;
+    margin: var(--sp-2) 0 0;
+    padding: 0;
+  }
+  .links li {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: var(--sp-8);
     overflow-wrap: anywhere;
   }
   .files {

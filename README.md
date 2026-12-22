@@ -2,7 +2,7 @@
 
 # artifact
 
-Browser for a static artifact store: a grid of uploads with thumbnails, titles, dates and file lists.
+Browser for a static artifact store: thumbnails, readable addresses, version history and links to where each upload came from.
 
 [![CI](https://github.com/DorskFR/artifact/actions/workflows/ci.yml/badge.svg)](https://github.com/DorskFR/artifact/actions/workflows/ci.yml)
 [![image](https://img.shields.io/github/v/release/DorskFR/artifact?label=ghcr.io)](https://github.com/DorskFR/artifact/pkgs/container/artifact)
@@ -13,24 +13,24 @@ Browser for a static artifact store: a grid of uploads with thumbnails, titles, 
   <img alt="artifact grid with page, markdown, image and log thumbnails grouped by day" src="docs/assets/hero-light.png" width="900">
 </picture>
 
-Runs as a sidecar next to the nginx that stores artifacts under `/a/<id>/`. nginx keeps uploads and file serving and proxies `/`, `/version`, `/_ui/` and `/_api/` here.
+Runs as a sidecar next to the nginx that stores artifacts under `/a/<id>/`. nginx keeps uploads and file serving and proxies `/`, `/p/`, `/version`, `/_ui/` and `/_api/` here.
 
 ```mermaid
 flowchart LR
-  cli[uploader] -->|PUT /a/id/...| nginx
+  cli[uploader] -->|PUT /_staging/..., POST /_api/publish| nginx
   browser -->|/a/id/...| nginx
-  browser -->|/, /_ui, /_api| nginx
+  browser -->|/, /p, /_ui, /_api| nginx
   nginx -->|proxy| ui[artifact]
-  ui -->|read| data[(artifact dir)]
+  ui -->|versions, metadata| data[(data dir)]
   ui -->|render via nginx| chromium[chromium / pdftoppm]
 ```
 
 ## Quick start
 
 ```sh
-mkdir -p data/0123456789abcdef0123456789abcdef
-echo '<title>Hello</title>' > data/0123456789abcdef0123456789abcdef/index.html
-docker run --rm -p 8081:8081 -v "$PWD/data:/data/a:ro" -e ARTIFACT_CACHE=/tmp/thumbs \
+mkdir -p data/a/0123456789abcdef0123456789abcdef
+echo '<title>Hello</title>' > data/a/0123456789abcdef0123456789abcdef/index.html
+docker run --rm -p 8081:8081 -v "$PWD/data:/data" -e ARTIFACT_CACHE=/tmp/thumbs \
   ghcr.io/dorskfr/artifact:latest
 ```
 
@@ -48,8 +48,26 @@ Open http://localhost:8081.
 | `GET /_api/artifacts`              | every artifact, newest first: id, title, entry, kind, created/updated (ms), size, file count |
 | `GET /_api/artifacts/:id`          | the same plus the file tree                                                                  |
 | `GET /_api/thumbs/:id?v=<updated>` | a 640×400 thumbnail (webp, or png for PDFs); 404 when there is none                          |
+| `GET /p/:key`                      | the artifact under a header with its versions and origins; `?v=<n>` shows version n          |
+| `POST /_api/publish`               | turn an upload in `_staging/<id>/` into an artifact, or into a new version of `to`           |
+| `POST /_api/artifacts/:key/edit`   | change `title`, `slug`, `project`, `session`; add `refs` and `related`                       |
+| `POST /_api/artifacts/:id/restore` | bring back a removed artifact                                                                |
 | `GET /version`                     | `{"version":"x.y.z"}`                                                                        |
 | `GET /healthz`                     | `{"ok":true}`                                                                                |
+
+`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client.
+
+## Versions
+
+```text
+a/<id>/        live files, always the latest version
+v/<id>/<n>/    every version; unchanged files are hard links
+meta/<id>.json name, origins, version list
+_staging/<id>/ uploads waiting for publish, dropped after a day
+.trash/<id>/   removed artifacts, dropped after 30 days
+```
+
+Files written straight into `a/<id>/` become a version once they stay unchanged for 5 minutes. The writer must replace files by rename, as nginx does: writing into an existing file would change earlier versions too.
 
 Titles come from the entry file's `<title>`/`<h1>` or first Markdown heading. The entry is `index.html`, else the only top-level file, else the first page, image or PDF. Thumbnails are cached as `<id>.<updated>.<ext>`, so a re-upload re-renders.
 
@@ -57,7 +75,7 @@ Titles come from the entry file's `<title>`/`<h1>` or first Markdown heading. Th
 
 | Variable                | Default                 | Effect                                                 |
 | ----------------------- | ----------------------- | ------------------------------------------------------ |
-| `ARTIFACT_ROOT`         | `/data/a`               | Directory of `<32 hex id>/` artifacts                  |
+| `ARTIFACT_ROOT`         | `/data/a`               | Live artifacts; the rest of the layout is next to it   |
 | `ARTIFACT_CACHE`        | `/cache/thumbs`         | Thumbnail cache                                        |
 | `ARTIFACT_ORIGIN`       | `http://127.0.0.1:8080` | nginx origin the renderer loads pages from             |
 | `ARTIFACT_WARM_MS`      | `60000`                 | Interval for pre-rendering missing thumbnails, `0` off |
@@ -68,7 +86,8 @@ Logs are JSON lines on stdout.
 
 ## Limitations
 
-- Read-only: uploads and deletes go through nginx.
+- File uploads and deletes go through nginx.
+- The data directory must be one filesystem with hard links.
 - Thumbnails render one at a time, with a 30 s timeout; failures are retried after an hour.
 - Pages render through `ARTIFACT_ORIGIN`: without nginx in front, cards show kind icons instead of thumbnails.
 

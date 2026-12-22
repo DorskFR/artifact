@@ -1,7 +1,14 @@
-import type { ArtifactSummary, Kind } from '../../server/types.ts';
+import type { ArtifactSummary, ArtifactVersion, Kind } from '../../server/types.ts';
 import { m } from './paraglide/messages.js';
 
-export type { ArtifactDetail, ArtifactFile, ArtifactSummary, Kind } from '../../server/types.ts';
+export type {
+  ArtifactDetail,
+  ArtifactFile,
+  ArtifactRef,
+  ArtifactSummary,
+  ArtifactVersion,
+  Kind,
+} from '../../server/types.ts';
 
 export type Sort = 'newest' | 'oldest' | 'updated' | 'largest' | 'title';
 export type KindFilter = Kind | 'all';
@@ -40,6 +47,27 @@ export const KIND_ICON = {
   other: 'folder',
 } as const satisfies Record<Kind, string>;
 
+export function pageUrl(a: Pick<ArtifactSummary, 'id' | 'slug'>, version?: number): string {
+  return `/p/${a.slug ?? a.id}${version ? `?v=${version}` : ''}`;
+}
+
+const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+export function frameUrl(
+  a: Pick<ArtifactSummary, 'id' | 'entry'>,
+  shown: ArtifactVersion | undefined,
+  latest: number | undefined,
+): string {
+  if (!shown || shown.n === latest) return entryUrl(a);
+  return `/v/${a.id}/${shown.n}/${shown.entry === 'index.html' ? '' : encodePath(shown.entry)}`;
+}
+
+export function versionLabel(v: ArtifactVersion, latest: number | undefined): string {
+  const when = new Date(v.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const name = v.n === latest ? m.version_latest({ n: v.n }) : m.version_n({ n: v.n });
+  return `${name} · ${v.note ?? when}`;
+}
+
 export function entryUrl(a: Pick<ArtifactSummary, 'id' | 'entry'>): string {
   const entry =
     a.entry === 'index.html' ? '' : a.entry.split('/').map(encodeURIComponent).join('/');
@@ -58,7 +86,8 @@ export function matches(a: ArtifactSummary, query: string, kind: KindFilter): bo
   if (kind !== 'all' && a.kind !== kind) return false;
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
-  const hay = `${a.title} ${a.id} ${a.entry} ${a.kind}`.toLowerCase();
+  const hay =
+    `${a.title} ${a.id} ${a.entry} ${a.kind} ${a.slug ?? ''} ${a.project ?? ''}`.toLowerCase();
   return terms.every((t) => hay.includes(t));
 }
 

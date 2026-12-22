@@ -2,10 +2,10 @@
   import { Artwork, Badge, Card, IconButton, Text, Timestamp } from '@dorsk/tsumikit';
   import {
     type ArtifactSummary,
-    entryUrl,
     formatBytes,
     KIND_ICON,
     kindLabel,
+    pageUrl,
     thumbUrl,
   } from '../view.ts';
   import { m } from '../paraglide/messages.js';
@@ -14,7 +14,7 @@
 </script>
 
 <Card as="section" padding="none" overflow="hidden" class="art-card">
-  <a class="thumb" href={entryUrl(a)} target="_blank" rel="noopener" tabindex="-1">
+  <a class="thumb" href={pageUrl(a)} target="_blank" rel="noopener" tabindex="-1">
     <Artwork
       src={a.thumbnailable ? thumbUrl(a) : null}
       alt=""
@@ -27,11 +27,13 @@
   </a>
   <div class="body">
     <div class="head">
-      <a class="title" href={entryUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
+      <a class="title" href={pageUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
       <IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => onselect(a.id)} />
     </div>
     <div class="meta">
       <Badge size="xs" icon={KIND_ICON[a.kind]}>{kindLabel(a.kind)}</Badge>
+      {#if a.project}<Badge size="xs">{a.project}</Badge>{/if}
+      {#if (a.versions ?? 1) > 1}<Badge size="xs" icon="clock">{m.versions_badge({ n: a.versions ?? 1 })}</Badge>{/if}
       <Text size="xs" tone="muted"><Timestamp value={a.created} mode="relative" details /></Text>
       <Text size="xs" tone="faint" numeric>{m.size_and_files({ size: formatBytes(a.size), count: a.files })}</Text>
     </div>

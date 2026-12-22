@@ -26,6 +26,7 @@ export default defineConfig({
       '/_api': 'http://127.0.0.1:8081',
       '/version': 'http://127.0.0.1:8081',
       '/a/': 'http://127.0.0.1:8080',
+      '/v/': 'http://127.0.0.1:8080',
     },
   },
   test: { environment: 'node', include: ['server/**/*.test.ts', 'src/**/*.test.ts'] },

@@ -1,6 +1,6 @@
 import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ArtifactDetail, ArtifactFile, ArtifactSummary, Kind } from './types.ts';
+import type { ArtifactDetail, ArtifactFile, ArtifactMeta, ArtifactSummary, Kind } from './types.ts';
 
 export const ID_RE = /^[0-9a-f]{32}$/;
 
@@ -108,7 +108,7 @@ async function readHead(path: string, bytes = 65536): Promise<string> {
   }
 }
 
-async function walk(dir: string, prefix = ''): Promise<ArtifactFile[]> {
+export async function walk(dir: string, prefix = ''): Promise<ArtifactFile[]> {
   const out: ArtifactFile[] = [];
   for (const ent of await readdir(dir, { withFileTypes: true })) {
     const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
@@ -165,13 +165,29 @@ export async function readArtifact(root: string, id: string): Promise<ArtifactDe
   };
 }
 
-export async function listArtifacts(root: string): Promise<ArtifactSummary[]> {
+export function describe<T extends ArtifactSummary>(a: T, meta: ArtifactMeta | undefined): T {
+  if (!meta) return a;
+  const { slug, title, project, versions } = meta;
+  return {
+    ...a,
+    slug,
+    title: title ?? a.title,
+    ...(project ? { project } : {}),
+    versions: versions.length,
+    created: Math.min(a.created, versions[0]?.at ?? a.created),
+  };
+}
+
+export async function listArtifacts(
+  root: string,
+  metaOf: (id: string) => ArtifactMeta | undefined = () => undefined,
+): Promise<ArtifactSummary[]> {
   const ids = (await readdir(root, { withFileTypes: true }))
     .filter((d) => d.isDirectory() && ID_RE.test(d.name))
     .map((d) => d.name);
   const all = await Promise.all(ids.map((id) => readArtifact(root, id)));
   return all
     .filter((a): a is ArtifactDetail => a !== undefined)
-    .map(({ tree: _tree, ...summary }) => summary)
+    .map(({ tree: _tree, ...summary }) => describe(summary, metaOf(summary.id)))
     .sort((a, b) => b.created - a.created);
 }

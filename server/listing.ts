@@ -13,6 +13,10 @@ export class Listing {
     this.#ttlMs = ttlMs;
   }
 
+  clear() {
+    this.#cached = undefined;
+  }
+
   get(): Promise<ArtifactSummary[]> {
     const now = this.#now();
     if (!this.#cached || now - this.#cached.at > this.#ttlMs) {
