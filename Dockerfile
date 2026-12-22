@@ -6,7 +6,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM ghcr.io/dorskfr/base-node:26@sha256:26ba6609eef86c42e9d51dbc7a5c577124610aec2ffe16e6c76ed6e4f0d404b4
+FROM ghcr.io/dorskfr/base-node:26@sha256:d19b5cbc7800931280899cacf7255eab5060cc68848bf7820c15a7eebb433bf9
 # The base defaults to 65532; apk needs root. The runtime user stays 101:101 below.
 USER root
 RUN apk upgrade --no-cache \
