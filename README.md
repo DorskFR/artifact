@@ -74,6 +74,12 @@ Plain directories found in `a/` at startup become version 1 of an artifact. The 
 
 Titles come from the entry file's `<title>`/`<h1>` or first Markdown heading. The entry is `index.html`, else the only top-level file, else the first page, image or PDF. Thumbnails are cached as `<id>.<updated>.<ext>`, so a re-upload re-renders.
 
+## Page kit
+
+`/_ui/kit/` holds an Editorial stylesheet (`kit.css`), the script for decision pages (`kit.js`) and two starters, `report.html` and `decision.html`. Pages link `kit.css` and `kit.js` by name and the upload tool copies them into the page, so a published version never changes with the kit.
+
+`GET /_api/artifacts/:key/fit` measures a page in Chromium at phone width: `{"width":390,"screen":390}`. A larger `width` means it scrolls sideways.
+
 ## Configuration
 
 | Variable                | Default                 | Effect                                                 |

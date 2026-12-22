@@ -1,0 +1,581 @@
+/* Editorial kit. Colours are tsumikit tokens. Inlined into each page by the publisher. */
+@font-face {
+  font-family: "Inter";
+  src: url("inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --raised: #171a21;
+  --line: #2c323d;
+  --line-strong: #757d8b;
+  --text: #e6e9ef;
+  --muted: #a2abba;
+  --accent: #4cc3f0;
+  --accent-ink: #04130c;
+  --red: #f0716b;
+  --amber: #f0b454;
+  --green: #5ad6a0;
+  --blue: #5aa9ff;
+  --violet: #b48ef0;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    400 1rem / 1.5 "Inter",
+    system-ui,
+    sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  overflow-wrap: break-word;
+}
+main {
+  max-width: 67.5rem;
+  margin: 0 auto;
+  padding: 2.75rem 1.5rem 4rem;
+}
+main > * {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+figure {
+  margin: 0;
+  padding: 0;
+}
+a {
+  color: var(--blue);
+  text-underline-offset: 0.2em;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.kicker {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 3px solid var(--text);
+  padding-top: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.kicker > :last-child:not(:first-child) {
+  color: var(--muted);
+  font-weight: 400;
+}
+h1 {
+  margin: 1.125rem 0 1.25rem;
+  font-size: clamp(2.25rem, 1.2rem + 4.6vw, 4rem);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+h1.long {
+  font-size: clamp(1.875rem, 1.2rem + 2.8vw, 2.875rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.lead {
+  max-width: 34em;
+  color: var(--muted);
+  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+h2 {
+  margin-top: 3.5rem;
+  border-top: 1px solid var(--line-strong);
+  padding: 0.75rem 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+h3 {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.red {
+  color: var(--red);
+}
+.amber {
+  color: var(--amber);
+}
+.green {
+  color: var(--green);
+}
+.muted {
+  color: var(--muted);
+}
+
+/* Up to four numbers. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0 1.5rem;
+  margin-top: 2.5rem;
+  border-top: 1px solid var(--line);
+}
+.figures > div {
+  padding-top: 1rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+.figures b {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: clamp(2.375rem, 1.6rem + 2.8vw, 3.75rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.figures b:not([class]) {
+  color: var(--text);
+}
+
+/* One strip of time: <i style="--v:15">, --v is the share. */
+.strip {
+  margin-top: 2.25rem;
+}
+.strip > div {
+  display: flex;
+  height: 4.375rem;
+}
+.strip i {
+  flex: var(--v) 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0.25rem;
+  background: var(--line-strong);
+  color: #0b0d10;
+  font-size: 0.8125rem;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+}
+.strip i.red,
+.bars i.red {
+  background: var(--red);
+}
+.strip i.amber,
+.bars i.amber {
+  background: var(--amber);
+}
+.strip i.green,
+.bars i.green {
+  background: var(--green);
+}
+.strip i.blue,
+.bars i.blue {
+  background: var(--blue);
+}
+.strip p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Comparison: <div><span>Name</span><i style="--v:62"></i><b>62%</b></div>, --v from 0 to 100. */
+.bars {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 1.5rem;
+}
+.bars > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 14rem) 1fr 5rem;
+  align-items: center;
+  gap: 1rem;
+}
+.bars i {
+  width: calc(var(--v) * 1%);
+  min-width: 2px;
+  height: 1.375rem;
+  background: var(--line-strong);
+}
+.bars b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Numbered points: <li><b>Short claim</b><span>Few words of why</span></li>. */
+.points {
+  margin-top: 2.5rem;
+  list-style: none;
+  counter-reset: point;
+}
+.points li {
+  display: grid;
+  grid-template-columns: 3.75rem 1fr 1fr;
+  gap: 0 1rem;
+  border-top: 1px solid var(--line);
+  padding: 1rem 0;
+  font-size: 1.125rem;
+  counter-increment: point;
+}
+.points li::before {
+  content: counter(point);
+  color: var(--accent);
+  font-weight: 700;
+}
+.points b {
+  font-weight: 600;
+}
+.points span {
+  color: var(--muted);
+}
+h2 + .points,
+h2 + .figures,
+h2 + .table,
+h2 + .facts,
+h2 + .asks {
+  margin-top: 0;
+}
+h2 + .points li:first-child,
+h2 + .figures {
+  border-top: 0;
+}
+
+/* Dense data. td.n is a number. Scrolls inside itself, never the page. */
+.table {
+  margin-top: 1.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  background:
+    linear-gradient(to left, var(--bg) 40%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--accent) 45%, transparent), transparent) right
+    / 1.25rem 100% no-repeat scroll;
+}
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.table th {
+  padding: 0 1rem 0.5rem 0;
+  border-bottom: 2px solid var(--text);
+  text-align: left;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.table td {
+  min-width: 5rem;
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.table .n {
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table tr > :last-child {
+  padding-right: 0;
+}
+.table tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+}
+.table td:first-child {
+  font-weight: 600;
+}
+
+/* Named values: <dl class="facts"><div><dt>…</dt><dd>…</dd></div></dl>. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0 2rem;
+  margin-top: 1.5rem;
+  font-size: 0.9375rem;
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pictures. .pair puts before and after side by side. */
+figure {
+  margin-top: 2rem;
+}
+img,
+svg,
+video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+figure > img {
+  width: 100%;
+  border: 1px solid var(--line);
+}
+figcaption {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1.5rem;
+}
+
+.note {
+  margin-top: 2.5rem;
+  border-left: 6px solid var(--accent);
+  padding: 0.25rem 0 0.25rem 1.25rem;
+  max-width: 44rem;
+  font-size: 1.125rem;
+}
+.note.red,
+.note.amber,
+.note.green {
+  border-color: currentColor;
+  color: inherit;
+}
+.note.red {
+  border-color: var(--red);
+}
+.note.amber {
+  border-color: var(--amber);
+}
+.note.green {
+  border-color: var(--green);
+}
+
+/* Everything that is not the answer goes in here. */
+details {
+  border-bottom: 1px solid var(--line);
+}
+details:first-of-type {
+  margin-top: 3.5rem;
+  border-top: 1px solid var(--line-strong);
+}
+summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3rem;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "+";
+  color: var(--accent);
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+details[open] > summary::after {
+  content: "−";
+}
+details > :last-child {
+  margin-bottom: 1.5rem;
+}
+details p,
+details li {
+  max-width: 44rem;
+}
+details p + p {
+  margin-top: 0.75rem;
+}
+details ul,
+details ol {
+  padding-left: 1.25rem;
+}
+
+/* Decisions: section.ask[data-key] holds .options with button.option[data-value]. */
+.ask {
+  margin-top: 3.5rem;
+  border-top: 3px solid var(--text);
+  padding-top: 0.75rem;
+}
+.ask > h2 {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.ask > p {
+  max-width: 44rem;
+  margin-top: 0.375rem;
+  color: var(--muted);
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  background: none;
+  padding: 0.875rem 0.75rem 1rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.option b {
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.option b::before {
+  content: attr(data-letter) ". ";
+}
+.option em {
+  color: var(--green);
+  font-style: normal;
+  font-weight: 600;
+}
+.option img,
+.option svg {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.option:hover {
+  background: var(--raised);
+}
+.option[aria-pressed="true"] {
+  border-top: 6px solid var(--accent);
+  padding-top: calc(0.875rem - 5px);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+.answer-note {
+  width: 100%;
+  min-height: 4.5rem;
+  margin-top: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: none;
+  padding: 0.75rem;
+  color: var(--text);
+  font: inherit;
+}
+.answer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-top: 3px solid var(--text);
+  background: var(--bg);
+  padding: 0.75rem 1.5rem calc(0.75rem + env(safe-area-inset-bottom));
+}
+.answer output {
+  flex: 1 1 16rem;
+  max-height: 4.5rem;
+  overflow: auto;
+  font-size: 0.875rem;
+}
+.answer span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.answer button {
+  min-height: 2.75rem;
+  border: 0;
+  background: var(--accent);
+  padding: 0 1.5rem;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding: 1.25rem 1rem 3rem;
+  }
+  .points li {
+    grid-template-columns: 2rem 1fr;
+    font-size: 1rem;
+  }
+  .points span {
+    grid-column: 2;
+    font-size: 0.9375rem;
+  }
+  .figures {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0 1rem;
+  }
+  .figures:has(> :nth-child(4)),
+  .figures:not(:has(> :nth-child(3))) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bars > div {
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem 1rem;
+  }
+  .bars i {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: 0.75rem;
+  }
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .answer {
+    padding-inline: 1rem;
+  }
+  .answer button {
+    flex: 1;
+  }
+}
+@media print {
+  :root {
+    color-scheme: light;
+    --bg: #fff;
+    --text: #1a1d23;
+    --muted: #535c6b;
+    --line: #d9dde3;
+  }
+}

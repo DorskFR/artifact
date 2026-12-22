@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { createHandler } from './app.ts';
 import { systemClock } from './clock.ts';
+import { measureFit } from './fit.ts';
 import { listArtifacts } from './index.ts';
 import { Listing } from './listing.ts';
 import { errorText, log } from './log.ts';
@@ -16,11 +17,15 @@ const HOST = env.HOST ?? '127.0.0.1';
 const WARM_MS = Number(env.ARTIFACT_WARM_MS ?? 60_000);
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
+const origin = env.ARTIFACT_ORIGIN ?? 'http://127.0.0.1:8080';
+const chromium = env.CHROMIUM ?? '/usr/bin/chromium-headless-shell';
+let measuring: Promise<unknown> = Promise.resolve();
+
 const thumbs = new Thumbnailer({
   root: ROOT,
   cacheDir: env.ARTIFACT_CACHE ?? '/cache/thumbs',
-  origin: env.ARTIFACT_ORIGIN ?? 'http://127.0.0.1:8080',
-  chromium: env.CHROMIUM ?? '/usr/bin/chromium-headless-shell',
+  origin,
+  chromium,
   pdftoppm: env.PDFTOPPM ?? '/usr/bin/pdftoppm',
 });
 const store = new Store({ data: dirname(resolve(ROOT)), now: systemClock, log });
@@ -35,6 +40,15 @@ const handle = createHandler({
   artifacts: () => listing.get(),
   store,
   changed: () => listing.clear(),
+  measure: (id) => {
+    const next = measuring.then(() => measureFit({ chromium, origin }, id));
+    const settled = next.catch((err) => {
+      log('warn', 'not measured', { id, error: errorText(err) });
+      return undefined;
+    });
+    measuring = settled;
+    return settled;
+  },
   thumb: (a) => thumbs.get(a),
 });
 

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backups were slow because one disk was full</title>
+<link rel="stylesheet" href="kit.css">
+</head>
+<body>
+<main>
+  <p class="kicker"><span>Report</span><span>20 January 2026</span></p>
+  <h1>Backups were slow because one disk was full</h1>
+  <p class="lead">Moving old snapshots cut the nightly run from 95 to 22 minutes.</p>
+
+  <!-- One picture comes first. Strip: --v is each part's share. -->
+  <figure class="strip" aria-label="Nightly run, by step">
+    <div><i class="blue" style="--v:12">scan</i><i class="red" style="--v:58">waiting for the disk</i><i class="green" style="--v:25">copy</i></div>
+    <p><span>01:00</span><span>02:35</span></p>
+  </figure>
+
+  <!-- Two to four numbers. -->
+  <div class="figures">
+    <div><b class="red">95</b>minutes before</div>
+    <div><b class="green">22</b>minutes now</div>
+    <div><b>0</b>files lost</div>
+  </div>
+
+  <h2>Why</h2>
+  <ol class="points">
+    <li><b>Snapshots were never removed</b><span>Two years of them filled the disk</span></li>
+    <li><b>Nothing warned us</b><span>The alert watched the wrong disk</span></li>
+  </ol>
+
+  <h2>Time per disk</h2>
+  <div class="bars">
+    <div><span>Disk A</span><i class="red" style="--v:92"></i><b>58 min</b></div>
+    <div><span>Disk B</span><i style="--v:19"></i><b>12 min</b></div>
+  </div>
+
+  <p class="note"><b>Next:</b> replace disk A before March.</p>
+
+  <!-- Everything else is folded. Tables hold values, not sentences. -->
+  <details>
+    <summary>All disks</summary>
+    <div class="table"><table>
+      <thead><tr><th>Disk</th><th class="n">Used</th><th class="n">Read</th><th>State</th></tr></thead>
+      <tbody>
+        <tr><td>Disk A</td><td class="n">98%</td><td class="n">14 MB/s</td><td class="red">Replace</td></tr>
+        <tr><td>Disk B</td><td class="n">41%</td><td class="n">180 MB/s</td><td>Fine</td></tr>
+      </tbody>
+    </table></div>
+  </details>
+</main>
+</body>
+</html>

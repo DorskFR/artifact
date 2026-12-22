@@ -23,6 +23,7 @@ beforeEach(async () => {
   const handle = createHandler({
     store,
     changed: () => undefined,
+    measure: async () => undefined,
     root: join(dir, 'a'),
     dist: join(dir, 'dist'),
     version: '1.2.3',

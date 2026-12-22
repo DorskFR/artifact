@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which disk should hold the backups?</title>
+<link rel="stylesheet" href="kit.css">
+</head>
+<body>
+<main>
+  <p class="kicker"><span>Decision</span><span>20 January 2026</span></p>
+  <h1>Which disk should hold the backups?</h1>
+  <p class="lead">The current one is full in about three weeks.</p>
+
+  <!-- data-key and data-value build the answer line. Visual questions show a picture in each option. -->
+  <section class="ask" data-key="DISK">
+    <h2>Where should they go?</h2>
+    <p>Not a visual question.</p>
+    <div class="options">
+      <button type="button" class="option" data-value="A"><b>New large disk</b><em>Recommended</em>Room for four years. Costs one evening.</button>
+      <button type="button" class="option" data-value="B"><b>Keep the disk, delete more</b>Free, but history shrinks to a month.</button>
+    </div>
+  </section>
+
+  <section class="ask">
+    <h2>Anything else?</h2>
+    <textarea class="answer-note" aria-label="Note"></textarea>
+  </section>
+</main>
+<script src="kit.js"></script>
+</body>
+</html>
