@@ -1,4 +1,2 @@
 #!/bin/sh
-set -eu
-npm run typecheck
-npm test
+exec $(command -v gate-once && echo --pushed --) .githooks/gate

@@ -1,0 +1,5 @@
+#!/bin/sh
+# By hand: `gate-once -- .githooks/gate`, then the push skips it.
+set -e
+npm run typecheck
+npm test
