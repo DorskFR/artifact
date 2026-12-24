@@ -94,6 +94,7 @@ flowchart LR
 - `share-admin-main.ts` (port 8082) is the approval page. Give it a host of its own, behind authentication: artifacts must never run there. A share exists only once a registered passkey has signed the artifact, version and expiry.
 - `share-main.ts` (port 8083) is the public server. It has no volume and checks signature and expiry again on every request. Run it in its own pod, allowed to reach only a server that exposes `shares/<hash>/share.json` and `shares/<hash>/files/`.
 - 24 hours by default, 7 days at most, no exception. Links hold 256 random bits; only their hash is stored.
+- Published pages run without an origin: browser storage, `fetch`, module scripts and web fonts from files do not work. Put data, scripts and fonts into the page.
 - Shared pages run in a sandbox without network access. Pages that fetch data files or use browser storage do not work when shared.
 - The link is a secret in the address: a gateway that logs paths logs it.
 
