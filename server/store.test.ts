@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { walk } from './index.ts';
 import { sha } from './store.test-util.ts';
 import { Store, slugify } from './store.ts';
 
@@ -89,7 +90,7 @@ describe('publish', () => {
     expect(await read('a', A, 'index.html')).toContain('two');
     expect(await read('v', A, '1', 'index.html')).toContain('one');
     expect(await read('v', A, '2', 'index.html')).toContain('two');
-    expect(await readdir(join(dir, 'a', A))).toEqual(['img', 'index.html']);
+    expect(await readdir(join(dir, 'a', A))).toEqual(['.sandbox', 'img', 'index.html']);
     expect(await ino('v', A, '1', 'img/x.png')).toBe(await ino('v', A, '2', 'img/x.png'));
     expect(store.meta(A)?.versions.map((v) => v.note)).toEqual([undefined, 'shorter']);
     expect(await readdir(join(dir, '.swap'))).toEqual([]);
@@ -101,6 +102,18 @@ describe('publish', () => {
     expect((await publish(B, { 'index.html': 'same' }, { to: A })).version).toBe(1);
   });
 
+  it('marks new versions for the sandbox, leaves earlier ones alone and hides the mark', async () => {
+    await write(`a/${A}`, { 'index.html': 'old' });
+    store = await make();
+    await publish(B, { 'index.html': 'new' }, { to: A });
+    await expect(read('v', A, '1', '.sandbox')).rejects.toThrow();
+    expect(await read('a', A, '.sandbox')).toBe('');
+    expect((await walk(join(dir, 'v', A, '2'))).map((f) => f.path)).toEqual(['index.html']);
+    await write(`_staging/${B}`, { 'index.html': 'x', '.sandbox': 'y' });
+    await expect(
+      store.publish({ staging: B, files: hashes({ 'index.html': 'x', '.sandbox': 'y' }) }),
+    ).rejects.toThrow('incomplete');
+  });
   it('gives each artifact its own address and refuses a taken one', async () => {
     await publish(A, { 'index.html': '<title>Plan</title>' });
     expect((await publish(B, { 'index.html': '<title>Plan</title>' })).slug).toBe('plan-2');
@@ -149,6 +162,7 @@ describe('atomic publish', () => {
     for (const [i, d] of done.entries()) {
       expect(await read('v', A, String(d.version), 'index.html')).toBe(`body ${i}`);
       expect((await readdir(join(dir, 'v', A, String(d.version)))).sort()).toEqual([
+        '.sandbox',
         `f${i}`,
         'index.html',
       ]);
@@ -203,7 +217,7 @@ describe('atomic publish', () => {
     await publish(A, { 'index.html': 'one' });
     await write(`_staging/${A}`, { 'index.html': 'late', 'extra.txt': 'late' });
     expect(await read('v', A, '1', 'index.html')).toBe('one');
-    expect(await readdir(join(dir, 'v', A, '1'))).toEqual(['index.html']);
+    expect(await readdir(join(dir, 'v', A, '1'))).toEqual(['.sandbox', 'index.html']);
   });
 
   it('recovers from a crash before or after the version was saved', async () => {

@@ -81,7 +81,7 @@
   {:else if a && other && shown}
     <VersionCompare {a} before={other.n < shown.n ? other : shown} after={other.n < shown.n ? shown : other} />
   {:else if a}
-    <iframe {src} title={a.title} allow="autoplay; clipboard-read; clipboard-write; fullscreen; microphone" onload={(e) => openOutside(e.currentTarget as HTMLIFrameElement)}></iframe>
+    <iframe {src} title={a.title} allow="autoplay *; clipboard-read; clipboard-write *; fullscreen *; microphone" onload={(e) => openOutside(e.currentTarget as HTMLIFrameElement)}></iframe>
   {:else}
     <Spinner />
   {/if}

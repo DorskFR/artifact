@@ -108,9 +108,13 @@ async function readHead(path: string, bytes = 65536): Promise<string> {
   }
 }
 
+/** Marks a version whose pages get no origin of their own; nginx looks for it. Not part of the artifact. */
+export const SANDBOX = '.sandbox';
+
 export async function walk(dir: string, prefix = ''): Promise<ArtifactFile[]> {
   const out: ArtifactFile[] = [];
   for (const ent of await readdir(dir, { withFileTypes: true })) {
+    if (!prefix && ent.name === SANDBOX) continue;
     const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
     const abs = join(dir, ent.name);
     if (ent.isDirectory()) out.push(...(await walk(abs, rel)));

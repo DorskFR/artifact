@@ -15,7 +15,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Clock } from './clock.ts';
-import { ID_RE, inspect, walk } from './index.ts';
+import { ID_RE, inspect, SANDBOX, walk } from './index.ts';
 import { errorText, type Log } from './log.ts';
 import type {
   ArtifactFile,
@@ -391,6 +391,7 @@ export class Store {
           const slug =
             old.slug || this.#freeSlug(slugify(p.title ?? (title === id ? '' : title)), id);
           const next = { ...old, slug, pageTitle: title, versions: [...old.versions, version] };
+          await writeFile(join(tmp, SANDBOX), '');
           await this.#place(tmp, id, n);
           await this.#save(id, this.#edited(id, next, p));
           await this.#switch(id, n);
