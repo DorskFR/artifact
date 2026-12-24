@@ -2,7 +2,7 @@
   "name": "artifact",
   "private": true,
   "license": "MIT",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "imports": {
     "#lib/*": "./src/lib/*"
@@ -19,7 +19,7 @@
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
-    "@dorsk/hmm": "^0.14.0",
+    "@dorsk/hmm": "^0.16.0",
     "@dorsk/tsumikit": "^0.122.2"
   },
   "devDependencies": {
