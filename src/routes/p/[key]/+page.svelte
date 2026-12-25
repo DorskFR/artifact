@@ -5,7 +5,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
   import VersionCompare from '#lib/ui/VersionCompare.svelte';
-  import { openOutside } from '#lib/frame.ts';
+  import { openOutside, savedView, saveView } from '#lib/frame.ts';
   import { type ArtifactDetail, frameUrl, versionLabel } from '#lib/view.ts';
 
   const key = $derived(page.params.key ?? '');
@@ -45,7 +45,12 @@
   const compareUrl = $derived(
     other ? `/p/${key}?v=${shown?.n}` : `/p/${key}?v=${shown?.n}&with=${previous?.n}`,
   );
-  const src = $derived(a ? frameUrl(a, shown) + page.url.hash : '');
+  const src = $derived(a ? frameUrl(a, shown) + (page.url.hash || savedView(localStorage, a.id)) : '');
+  let frame = $state<HTMLIFrameElement>();
+
+  function onmessage(e: MessageEvent) {
+    if (a && frame && e.source === frame.contentWindow) saveView(localStorage, a.id, e.data);
+  }
 
   function pick(n: string) {
     const keep = other && other.n !== Number(n) ? `&with=${other.n}` : '';
@@ -53,6 +58,7 @@
   }
 </script>
 
+<svelte:window {onmessage} />
 <svelte:head><title>{a?.title ?? m.app_name()}</title></svelte:head>
 
 <div class="view">
@@ -81,7 +87,7 @@
   {:else if a && other && shown}
     <VersionCompare {a} before={other.n < shown.n ? other : shown} after={other.n < shown.n ? shown : other} />
   {:else if a}
-    <iframe {src} title={a.title} allow="autoplay *; clipboard-read; clipboard-write *; fullscreen *; microphone" onload={(e) => openOutside(e.currentTarget as HTMLIFrameElement)}></iframe>
+    <iframe bind:this={frame} {src} title={a.title} allow="autoplay *; clipboard-read; clipboard-write *; fullscreen *; microphone" onload={(e) => openOutside(e.currentTarget as HTMLIFrameElement)}></iframe>
   {:else}
     <Spinner />
   {/if}

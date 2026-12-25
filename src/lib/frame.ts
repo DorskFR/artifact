@@ -22,3 +22,21 @@ export function openOutside(frame: HTMLIFrameElement) {
     true,
   );
 }
+
+// A published page has no storage of its own. It can post `{ view: '#…' }` to this page, which hands the text back in the
+// address of the frame at the next visit. Pages are untrusted, so only a short plain fragment is taken.
+export function viewOf(data: unknown): string | undefined {
+  const view = (data as { view?: unknown } | null)?.view;
+  return typeof view === 'string' && /^#[\w=&.,-]{0,200}$/.test(view) ? view : undefined;
+}
+
+const viewKey = (id: string) => `artifact.view.${id}`;
+
+export function savedView(store: Pick<Storage, 'getItem'>, id: string): string {
+  return viewOf({ view: store.getItem(viewKey(id)) }) ?? '';
+}
+
+export function saveView(store: Pick<Storage, 'setItem'>, id: string, data: unknown) {
+  const view = viewOf(data);
+  if (view !== undefined) store.setItem(viewKey(id), view);
+}

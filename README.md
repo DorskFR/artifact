@@ -120,6 +120,10 @@ flowchart LR
 
 Logs are JSON lines on stdout.
 
+## Remembering a view
+
+Published pages have no browser storage. A page can post `parent.postMessage({ view: '#…' }, '*')` with a fragment of up to 200 plain characters; the viewer keeps it in this browser and opens the page with it next time, unless the link has a fragment of its own.
+
 ## Limitations
 
 - File uploads go through nginx.
