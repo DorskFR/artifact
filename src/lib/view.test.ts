@@ -3,6 +3,7 @@ import {
   type ArtifactSummary,
   arrange,
   entryUrl,
+  firstCards,
   folders,
   formatBytes,
   groupByDay,
@@ -131,6 +132,13 @@ describe('folders', () => {
   it('groups a folder by month', () => {
     const groups = groupByDay(arrange(items, '', 'all', 'newest', 'web'), 'newest', NOW, 'month');
     expect(groups.map((g) => g.key)).toEqual(['2026-11']);
+  });
+  it('cuts the cards but not the counts', () => {
+    const groups = groupByDay(arrange(items, '', 'all', 'newest'), 'newest', NOW);
+    expect(groups.map((g) => g.items.length)).toEqual([2, 1, 1, 1, 1]);
+    expect(firstCards(groups, 1).map((g) => [g.items.length, g.total])).toEqual([[1, 2]]);
+    expect(firstCards(groups, 3).map((g) => g.items.length)).toEqual([2, 1]);
+    expect(firstCards(groups, 99).flatMap((g) => g.items)).toHaveLength(items.length);
   });
   it('finds the neighbours in the same folder', () => {
     expect(neighbours(items, items[0]?.id ?? '')).toMatchObject({

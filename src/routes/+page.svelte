@@ -18,6 +18,7 @@
   import { page } from '$app/state';
   import { untrack } from 'svelte';
   import { getMeta, type Meta } from '#lib/api.ts';
+  import { whenNear } from '#lib/ahead.ts';
   import { library } from '#lib/library.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import ArtifactCard from '#lib/ui/ArtifactCard.svelte';
@@ -27,6 +28,7 @@
   import {
     arrange,
     formatBytes,
+    firstCards,
     folderName,
     groupByDay,
     type KindFilter,
@@ -36,6 +38,10 @@
     SORTS,
     type Sort,
   } from '#lib/view.ts';
+
+  /** Enough for the first screen; the rest is drawn while scrolling, a few hundred cards at once take seconds. */
+  const FIRST = 12;
+  const STEP = 36;
 
   type Layout = 'grid' | 'list';
   const params = new URLSearchParams(location.search);
@@ -57,6 +63,10 @@
 
   const visible = $derived(arrange(items, query, kind, sort, project));
   const groups = $derived(groupByDay(visible, sort, now, project ? 'month' : 'day'));
+  const list = $derived(JSON.stringify([project, query, kind, sort, layout]));
+  const limit = $derived(library.drawn.list === list ? library.drawn.count : FIRST);
+  const drawn = $derived(firstCards(groups, limit));
+  const firstIds = $derived(new Set(visible.slice(0, FIRST).map((a) => a.id)));
   const inFolder = $derived(project ? arrange(items, '', 'all', sort, project) : items);
   const everywhere = $derived(project && query ? arrange(items, query, kind, sort).length : 0);
   const counts = $derived(kindCounts(inFolder));
@@ -200,26 +210,31 @@
         }}
       />
     {:else}
-      {#each groups as g (g.key)}
+      {#each drawn as g (g.key)}
         <section class="group" style:--sticky-offset="{headerHeight}px">
           {#if g.label}
-            <SectionHeader title={g.label} count={g.items.length} sticky />
+            <SectionHeader title={g.label} count={g.total} sticky />
           {/if}
           {#if layout === 'grid'}
             <AutoGrid min="280px" max="352px" fill gap="var(--sp-4)">
               {#each g.items as a (a.id)}
-                <ArtifactCard {a} onselect={select} />
+                <ArtifactCard {a} first={firstIds.has(a.id)} onselect={select} />
               {/each}
             </AutoGrid>
           {:else}
             <ul class="rows">
               {#each g.items as a (a.id)}
-                <ArtifactRow {a} onselect={select} />
+                <ArtifactRow {a} first={firstIds.has(a.id)} onselect={select} />
               {/each}
             </ul>
           {/if}
         </section>
       {/each}
+      {#if limit < visible.length}
+        {#key limit}
+          <div {@attach (el) => whenNear(el, () => (library.drawn = { list, count: limit + STEP }))}></div>
+        {/key}
+      {/if}
     {/if}
   </Container>
 </Frame>

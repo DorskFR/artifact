@@ -186,6 +186,18 @@ export function dayLabel(ms: number, now: number): string {
   });
 }
 
+/** The first `limit` cards; `total` still counts the whole group. */
+export function firstCards(groups: readonly Group[], limit: number): (Group & { total: number })[] {
+  const out: (Group & { total: number })[] = [];
+  let left = limit;
+  for (const g of groups) {
+    if (left <= 0) break;
+    out.push({ ...g, total: g.items.length, items: g.items.slice(0, left) });
+    left -= g.items.length;
+  }
+  return out;
+}
+
 const monthLabel = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 

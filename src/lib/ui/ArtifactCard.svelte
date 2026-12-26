@@ -12,11 +12,20 @@
   import { m } from '../paraglide/messages.js';
   import StarButton from './StarButton.svelte';
 
-  let { a, onselect }: { a: ArtifactSummary; onselect: (id: string) => void } = $props();
+  let {
+    a,
+    first = false,
+    onselect,
+  }: {
+    a: ArtifactSummary;
+    /** On the first screen: its preview loads before all others. */
+    first?: boolean;
+    onselect: (id: string) => void;
+  } = $props();
 </script>
 
 <Card as="section" padding="none" overflow="hidden" class="art-card">
-  <a {@attach ahead} class="thumb" href={pageUrl(a)} tabindex="-1">
+  <a {@attach ahead(first)} class="thumb" href={pageUrl(a)} tabindex="-1">
     <Artwork
       src={a.thumbnailable ? thumbUrl(a) : null}
       alt=""
