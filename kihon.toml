@@ -1,0 +1,2 @@
+commit = ["web-format", "design"]
+gate = ["npm run typecheck", "npm test"]

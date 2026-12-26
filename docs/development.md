@@ -11,7 +11,7 @@ UI strings live in `messages/en.json` (Paraglide); `npm run paraglide` regenerat
 
 ## Hooks
 
-`.githooks/pre-commit` checks staged files with biome and tsumikit-lint; `.githooks/pre-push` runs the typecheck and tests.
+`kihon.toml` lists the checks: biome and tsumikit-lint at a commit, the typecheck and tests at a push. `kihon list` explains them.
 
 ## Screenshots and icon
 
