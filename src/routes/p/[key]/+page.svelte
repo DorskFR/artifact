@@ -1,12 +1,25 @@
 <script lang="ts">
   import { Badge, EmptyState, Heading, IconButton, Select, Spinner } from '@dorsk/tsumikit';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getArtifact, getMeta } from '#lib/api.ts';
+  import { library } from '#lib/library.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
+  import Frame from '#lib/ui/Frame.svelte';
+  import StarButton from '#lib/ui/StarButton.svelte';
   import VersionCompare from '#lib/ui/VersionCompare.svelte';
   import { openOutside, savedView, saveView } from '#lib/frame.ts';
-  import { type ArtifactDetail, frameUrl, versionLabel } from '#lib/view.ts';
+  import {
+    type ArtifactDetail,
+    folderName,
+    folderOf,
+    folderUrl,
+    frameUrl,
+    neighbours,
+    pageUrl,
+    versionLabel,
+  } from '#lib/view.ts';
 
   const key = $derived(page.params.key ?? '');
   const wanted = $derived(Number(page.url.searchParams.get('v')) || undefined);
@@ -48,24 +61,49 @@
   const src = $derived(a ? frameUrl(a, shown) + (page.url.hash || savedView(localStorage, a.id)) : '');
   let frame = $state<HTMLIFrameElement>();
 
+  const listed = $derived(library.items.find((x) => x.id === a?.id) ?? a);
+  const folder = $derived(listed ? folderOf(listed) : '');
+  const near = $derived(a ? neighbours(library.items, a.id) : undefined);
+  const starredNow = $derived(listed?.starred);
+
+  // Steps between pages replace each other, so the list is always one step back.
+  afterNavigate(({ from, type }) => {
+    if (from?.route.id === '/') library.fromList = type !== 'popstate';
+  });
+
+  function back(e: MouseEvent) {
+    if (!library.fromList || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    window.history.back();
+  }
+
   function onmessage(e: MessageEvent) {
     if (a && frame && e.source === frame.contentWindow) saveView(localStorage, a.id, e.data);
   }
 
   function pick(n: string) {
     const keep = other && other.n !== Number(n) ? `&with=${other.n}` : '';
-    location.assign(Number(n) === latest && !keep ? `/p/${key}` : `/p/${key}?v=${n}${keep}`);
+    void goto(Number(n) === latest && !keep ? `/p/${key}` : `/p/${key}?v=${n}${keep}`, {
+      replaceState: true,
+    });
   }
 </script>
 
 <svelte:window {onmessage} />
 <svelte:head><title>{a?.title ?? m.app_name()}</title></svelte:head>
 
-<div class="view">
-  <header>
-    <IconButton as="a" href="/" icon="layout-grid" label={m.view_all()} box="sm" variant="ghost" />
+<Frame fill {folder} openId={a?.id} inFolder={near?.all}>
+{#snippet header(toggler)}
+  <header data-sveltekit-replacestate>
+    <span class="toggler">{@render toggler()}</span>
+    <IconButton as="a" href={folderUrl(folder)} icon="back" label={library.fromList || !folder ? m.back_to_list() : m.back_to_folder({ folder: folderName(folder) })} box="sm" variant="ghost" onclick={back} />
     <div class="title"><Heading level={1} size="sm" truncate>{a?.title ?? ''}</Heading></div>
-    {#if a?.project}<span class="project"><Badge size="sm">{a.project}</Badge></span>{/if}
+    {#if listed?.project}<span class="project"><Badge size="sm">{listed.project}</Badge></span>{/if}
+    {#if near && near.all.length > 1}
+      <IconButton as="a" href={near.newer && pageUrl(near.newer)} disabled={!near.newer} icon="chevron-left" label={m.newer_in_folder({ folder: folderName(folder), title: near.newer?.title ?? '' })} box="sm" variant="ghost" />
+      <IconButton as="a" href={near.older && pageUrl(near.older)} disabled={!near.older} icon="chevron-right" label={m.older_in_folder({ folder: folderName(folder), title: near.older?.title ?? '' })} box="sm" variant="ghost" />
+    {/if}
+    {#if a}<StarButton id={a.id} starred={!!starredNow} />{/if}
     {#if history.length > 1}
       <span class="versions"><Select
         size="sm"
@@ -75,13 +113,15 @@
         options={history.map((v) => ({ value: String(v.n), label: versionLabel(v, latest) }))}
         onchange={(e: Event) => pick((e.currentTarget as HTMLSelectElement).value)}
       /></span>
-      <IconButton as="a" href={compareUrl} icon="git-commit" label={other ? m.compare_stop() : m.compare_start()} pressed={!!other} box="sm" variant="ghost" />
+      <span class="compare"><IconButton as="a" href={compareUrl} icon="git-commit" label={other ? m.compare_stop() : m.compare_start()} pressed={!!other} box="sm" variant="ghost" /></span>
     {/if}
     {#if a && shareAdmin}
       <IconButton as="a" href={`${shareAdmin}/?artifact=${a.slug ?? a.id}&v=${shown?.n ?? 1}`} icon="link" label={m.share_outside()} box="sm" variant="ghost" />
     {/if}
     {#if a}<IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => (details = true)} />{/if}
   </header>
+{/snippet}
+<div class="view">
   {#if failed}
     <EmptyState icon="search" title={m.missing_title()} description={m.missing_description()} />
   {:else if a && other && shown}
@@ -92,14 +132,16 @@
     <Spinner />
   {/if}
 </div>
+</Frame>
 
-<ArtifactDrawer summary={details ? a : undefined} onclose={() => (details = false)} />
+<ArtifactDrawer summary={details ? a : undefined} compareUrl={history.length > 1 ? compareUrl : undefined} onclose={() => (details = false)} />
 
 <style>
   .view {
     display: flex;
     flex-direction: column;
-    height: 100dvh;
+    flex: 1;
+    min-height: 0;
   }
   header {
     display: flex;
@@ -115,7 +157,7 @@
   }
   .versions {
     flex: none;
-    max-width: 45%;
+    max-width: 30%;
   }
   iframe {
     flex: 1;
@@ -124,6 +166,9 @@
     border: 0;
   }
   @media (max-width: 40rem) {
+    .toggler,
+    .versions,
+    .compare,
     .project {
       display: none;
     }

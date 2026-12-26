@@ -14,21 +14,24 @@
     Text,
     ThemePicker,
   } from '@dorsk/tsumikit';
-  import { onMount } from 'svelte';
-  import { getMeta, listArtifacts, type Meta } from '#lib/api.ts';
+  import { afterNavigate, goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { untrack } from 'svelte';
+  import { getMeta, type Meta } from '#lib/api.ts';
+  import { library } from '#lib/library.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import ArtifactCard from '#lib/ui/ArtifactCard.svelte';
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
   import ArtifactRow from '#lib/ui/ArtifactRow.svelte';
+  import Frame, { pane } from '#lib/ui/Frame.svelte';
   import {
-    type ArtifactSummary,
     arrange,
     formatBytes,
+    folderName,
     groupByDay,
     type KindFilter,
     kindCounts,
     kindLabel,
-    projectCounts,
     SORT_LABEL,
     SORTS,
     type Sort,
@@ -41,37 +44,29 @@
     return allowed.includes(v as T) ? (v as T) : dflt;
   };
 
-  let items = $state<ArtifactSummary[]>([]);
-  let loaded = $state(false);
-  let error = $state<string>();
+  const { items, loaded, error, now } = $derived(library);
+  const project = $derived(page.url.searchParams.get('project') ?? '');
   let query = $state(params.get('q') ?? '');
   let kind = $state<KindFilter>((params.get('kind') as KindFilter | null) ?? 'all');
-  let project = $state(params.get('project') ?? '');
   let sort = $state<Sort>(stored('artifact.sort', SORTS, 'newest'));
   let layout = $state<Layout>(stored('artifact.layout', ['grid', 'list'] as const, 'grid'));
   let selectedId = $state<string | undefined>(params.get('id') ?? undefined);
   let search = $state<HTMLInputElement | null>(null);
-  let now = $state(Date.now());
   let meta = $state<Meta>();
   let headerHeight = $state(0);
 
   const visible = $derived(arrange(items, query, kind, sort, project));
-  const groups = $derived(groupByDay(visible, sort, now));
-  const counts = $derived(kindCounts(items));
-  const total = $derived(items.reduce((n, a) => n + a.size, 0));
+  const groups = $derived(groupByDay(visible, sort, now, project ? 'month' : 'day'));
+  const inFolder = $derived(project ? arrange(items, '', 'all', sort, project) : items);
+  const everywhere = $derived(project && query ? arrange(items, query, kind, sort).length : 0);
+  const counts = $derived(kindCounts(inFolder));
+  const total = $derived(inFolder.reduce((n, a) => n + a.size, 0));
   const selected = $derived(items.find((a) => a.id === selectedId));
   const kindOptions = $derived([
-    { value: 'all', label: m.filter_all_kinds({ count: items.length }) },
+    { value: 'all', label: m.filter_all_kinds({ count: inFolder.length }) },
     ...[...counts].map(([k, n]) => ({
       value: k,
       label: m.filter_kind_option({ label: kindLabel(k), count: n }),
-    })),
-  ]);
-  const projectOptions = $derived([
-    { value: '', label: m.filter_all_projects() },
-    ...projectCounts(items).map(([value, count]) => ({
-      value,
-      label: m.filter_kind_option({ label: value, count }),
     })),
   ]);
   const sortOptions = SORTS.map((value) => ({ value, label: SORT_LABEL[value]() }));
@@ -84,45 +79,30 @@
     serverVersion: meta?.version,
   });
 
-  async function refresh() {
-    try {
-      items = await listArtifacts();
-      now = Date.now();
-      error = undefined;
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    } finally {
-      loaded = true;
-    }
-  }
+  getMeta().then(
+    (v) => (meta = v),
+    () => undefined,
+  );
 
-  onMount(() => {
-    getMeta().then(
-      (v) => (meta = v),
-      () => undefined,
-    );
-    void refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh();
-    }, 60_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+  // Another folder is another address with its own search.
+  afterNavigate(() => {
+    const p = new URLSearchParams(location.search);
+    query = p.get('q') ?? '';
+    kind = (p.get('kind') as KindFilter | null) ?? 'all';
+    selectedId = p.get('id') ?? undefined;
   });
 
   $effect(() => {
     const p = new URLSearchParams();
     if (query) p.set('q', query);
     if (kind !== 'all') p.set('kind', kind);
-    if (project) p.set('project', project);
+    // Opening a folder must not write the search of the one before into its address.
+    const folder = untrack(() => project);
+    if (folder) p.set('project', folder);
     if (selectedId) p.set('id', selectedId);
     const qs = p.toString();
-    history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
+    // Kit keeps the scroll place of each entry under this state.
+    history.replaceState(history.state, '', qs ? `?${qs}` : location.pathname);
   });
 
   $effect(() => {
@@ -146,8 +126,11 @@
 
 <svelte:window {onkeydown} />
 
+<Frame folder={project} starRow={!query}>
+{#snippet header(toggler)}
 <header class="top" bind:offsetHeight={headerHeight}>
     <div class="bar">
+      {@render toggler()}
       <div class="brand">
         <img src="/_ui/favicon.svg" alt="" width="28" height="28" />
         <div class="name">
@@ -156,7 +139,7 @@
         </div>
       </div>
       {#if loaded && !error}
-        <Text size="xs" tone="muted" numeric class="total">{m.header_total({ count: items.length, size: formatBytes(total) })}</Text>
+        <Text size="xs" tone="muted" numeric class="total">{m.header_total({ count: inFolder.length, size: formatBytes(total) })}</Text>
       {/if}
       <div class="controls">
         <div class="search">
@@ -164,7 +147,7 @@
             bind:value={query}
             bind:el={search}
             icon="search"
-            placeholder={m.search_placeholder()}
+            placeholder={project ? m.search_in({ folder: folderName(project) }) : m.search_placeholder()}
             clearable
             size="sm"
             width="min(100%, 420px)"
@@ -172,9 +155,6 @@
           />
         </div>
         <SelectButton label={m.filter_kind()} icon="filter" value={kind} options={kindOptions} onchange={(v) => (kind = v as KindFilter)} box="sm" />
-        {#if projectOptions.length > 1}
-          <SelectButton label={m.filter_project()} icon="folder" active={!!project} value={project} options={projectOptions} onchange={(v) => (project = v)} box="sm" />
-        {/if}
         <SelectButton label={m.sort_label()} icon="arrow-down" value={sort} options={sortOptions} onchange={(v) => (sort = v as Sort)} box="sm" />
         <IconButton
           icon={layout === 'grid' ? 'list' : 'layout-grid'}
@@ -187,10 +167,19 @@
       </div>
     </div>
 </header>
+{/snippet}
 
   <Container size="none" pad>
     {#if error}
       <Callout tone="danger" title={m.load_error_title()}>{error}</Callout>
+    {/if}
+    {#if project}
+      <div class="folder">
+        <Heading level={2} size="lg">{folderName(project)}</Heading>
+        {#if query && everywhere > visible.length}
+          <a href={`/?q=${encodeURIComponent(query)}`}>{m.search_all({ count: everywhere })}</a>
+        {/if}
+      </div>
     {/if}
     {#if !loaded}
       <AutoGrid min="260px" gap="var(--sp-4)">
@@ -207,7 +196,7 @@
         onAction={() => {
           query = '';
           kind = 'all';
-          project = '';
+          if (project) void goto('/');
         }}
       />
     {:else}
@@ -217,7 +206,7 @@
             <SectionHeader title={g.label} count={g.items.length} sticky />
           {/if}
           {#if layout === 'grid'}
-            <AutoGrid min="280px" max="360px" fill gap="var(--sp-4)">
+            <AutoGrid min="280px" max="352px" fill gap="var(--sp-4)">
               {#each g.items as a (a.id)}
                 <ArtifactCard {a} onselect={select} />
               {/each}
@@ -233,10 +222,14 @@
       {/each}
     {/if}
   </Container>
+</Frame>
 
 <ArtifactDrawer summary={selected} onclose={() => (selectedId = undefined)} />
 
-<Hmm projectKey="artifact" endpoint={meta?.hmmEndpoint ?? ''} context={feedbackContext} />
+<!-- The button would lie over an open drawer. -->
+{#if !pane.drawer && !selected}
+  <Hmm projectKey="artifact" endpoint={meta?.hmmEndpoint ?? ''} context={feedbackContext} />
+{/if}
 
 <style>
   .top {
@@ -283,6 +276,13 @@
     display: flex;
     flex: 1 1 0;
     min-width: 0;
+  }
+  .folder {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-3);
+    margin-bottom: var(--sp-3);
+    font-size: var(--fs-sm);
   }
   .group {
     display: flex;

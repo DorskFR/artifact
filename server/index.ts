@@ -174,12 +174,13 @@ export async function inspect(dir: string, id: string): Promise<ArtifactDetail |
 
 export function describe<T extends ArtifactSummary>(a: T, meta: ArtifactMeta | undefined): T {
   if (!meta) return a;
-  const { slug, title, project, versions } = meta;
+  const { slug, title, project, versions, starred } = meta;
   return {
     ...a,
     slug,
     title: title ?? a.title,
     ...(project ? { project } : {}),
+    ...(starred ? { starred } : {}),
     versions: versions.length,
     created: Math.min(a.created, versions[0]?.at ?? a.created),
     updated: versions.at(-1)?.at ?? a.updated,
