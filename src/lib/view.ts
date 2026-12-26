@@ -81,13 +81,60 @@ export function thumbUrl(a: Pick<ArtifactSummary, 'id' | 'updated'>): string {
   return `/_api/thumbs/${a.id}?v=${a.updated}`;
 }
 
+/** The folder of everything without a project, in the address and in filters. */
+export const NO_FOLDER = '-';
+
+export const folderOf = (a: Pick<ArtifactSummary, 'project'>) => a.project ?? NO_FOLDER;
+export const folderUrl = (folder: string) =>
+  folder ? `/?project=${encodeURIComponent(folder)}` : '/';
+export const folderName = (folder: string) => (folder === NO_FOLDER ? m.folder_none() : folder);
+
+export interface Folder {
+  name: string;
+  count: number;
+}
+
+/** By name; folders with fewer than `small` go to `more`. */
+export function folders(
+  items: readonly ArtifactSummary[],
+  small = 5,
+): { main: Folder[]; more: Folder[]; none: number } {
+  const all = new Map<string, number>();
+  let none = 0;
+  for (const { project } of items) {
+    if (project) all.set(project, (all.get(project) ?? 0) + 1);
+    else none++;
+  }
+  const list = [...all]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    main: list.filter((f) => f.count >= small),
+    more: list.filter((f) => f.count < small),
+    none,
+  };
+}
+
+/** In the order they were starred. */
+export const starred = (items: readonly ArtifactSummary[]) =>
+  items.filter((a) => a.starred).sort((a, b) => (a.starred ?? 0) - (b.starred ?? 0));
+
+/** The artifacts around one in its folder, newest first. */
+export function neighbours(items: readonly ArtifactSummary[], id: string) {
+  const own = items.find((a) => a.id === id);
+  if (!own) return { all: [], newer: undefined, older: undefined };
+  const all = arrange(items, '', 'all', 'newest', folderOf(own));
+  const at = all.findIndex((a) => a.id === id);
+  return { all, newer: all[at - 1], older: all[at + 1] };
+}
+
 export function matches(
   a: ArtifactSummary,
   query: string,
   kind: KindFilter,
   project = '',
 ): boolean {
-  if (project && a.project !== project) return false;
+  if (project && folderOf(a) !== project) return false;
   if (kind !== 'all' && a.kind !== kind) return false;
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
@@ -139,15 +186,25 @@ export function dayLabel(ms: number, now: number): string {
   });
 }
 
-export function groupByDay(items: readonly ArtifactSummary[], sort: Sort, now: number): Group[] {
+const monthLabel = (ms: number) =>
+  new Date(ms).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+export function groupByDay(
+  items: readonly ArtifactSummary[],
+  sort: Sort,
+  now: number,
+  by: 'day' | 'month' = 'day',
+): Group[] {
   if (sort === 'largest' || sort === 'title') return [{ key: 'all', label: '', items: [...items] }];
   const field = sort === 'updated' ? 'updated' : 'created';
   const groups: Group[] = [];
   for (const a of items) {
-    const key = dayKey(a[field]);
+    const day = dayKey(a[field]);
+    const key = by === 'month' ? day.slice(0, 7) : day;
+    const label = by === 'month' ? monthLabel(a[field]) : dayLabel(a[field], now);
     const last = groups.at(-1);
     if (last?.key === key) last.items.push(a);
-    else groups.push({ key, label: dayLabel(a[field], now), items: [a] });
+    else groups.push({ key, label, items: [a] });
   }
   return groups;
 }
@@ -156,12 +213,6 @@ export function kindCounts(items: readonly ArtifactSummary[]): Map<Kind, number>
   const out = new Map<Kind, number>();
   for (const a of items) out.set(a.kind, (out.get(a.kind) ?? 0) + 1);
   return out;
-}
-
-export function projectCounts(items: readonly ArtifactSummary[]): [string, number][] {
-  const out = new Map<string, number>();
-  for (const { project } of items) if (project) out.set(project, (out.get(project) ?? 0) + 1);
-  return [...out].sort(([a], [b]) => a.localeCompare(b));
 }
 
 export function formatBytes(n: number): string {

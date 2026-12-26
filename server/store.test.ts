@@ -297,4 +297,13 @@ describe('open', () => {
     expect(await read('a', A, 'index.html')).toContain('Kept');
     expect(store.resolve('kept')).toBe(A);
   });
+
+  it('keeps a star over a restart and a new version', async () => {
+    await publish(A, { 'index.html': 'one' });
+    await store.star(A, true);
+    await publish(B, { 'index.html': 'two' }, { to: A });
+    store = await make();
+    expect(store.meta(A)?.starred).toBe(now);
+    expect(store.meta(A)?.versions).toHaveLength(2);
+  });
 });

@@ -29,6 +29,8 @@ export interface ArtifactMeta {
   refs: ArtifactRef[];
   related: string[];
   versions: ArtifactVersion[];
+  /** When the owner starred it (ms). */
+  starred?: number;
 }
 
 export interface RelatedArtifact {
@@ -50,6 +52,7 @@ export interface ArtifactSummary {
   slug?: string;
   project?: string;
   versions?: number;
+  starred?: number;
 }
 
 export interface ArtifactDetail extends ArtifactSummary {

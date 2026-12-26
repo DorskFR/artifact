@@ -51,12 +51,16 @@ Open http://localhost:8081.
 | `GET /p/:key`                      | the artifact under a header with its versions and origins; `?v=<n>` shows version n          |
 | `POST /_api/publish`               | turn an upload in `_staging/<id>/` into an artifact, or a new version of `to` or `id`        |
 | `POST /_api/artifacts/:key/edit`   | change `title`, `slug`, `project`, `session`; add `refs` and `related`                       |
+| `POST /_api/artifacts/:key/star`    | `{"on":true}` stars it, `false` takes the star off                                            |
+| `POST /_api/artifacts/:key/move`    | `{"project":"…"}` puts it into another folder                                               |
 | `POST /_api/artifacts/:key/remove` | remove, undoable for 30 days                                                                 |
 | `POST /_api/artifacts/:id/restore` | bring back a removed artifact                                                                |
 | `GET /version`                     | `{"version":"x.y.z"}`                                                                        |
 | `GET /healthz`                     | `{"ok":true}`                                                                                |
 
-`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client.
+`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client. Only `star` and `move` also work without it, for requests from the app's own pages.
+
+A folder in the sidebar is a `project`. Give every upload one.
 
 ## Versions
 

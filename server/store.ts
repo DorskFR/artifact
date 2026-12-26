@@ -414,6 +414,17 @@ export class Store {
     });
   }
 
+  star(key: string, on: unknown): Promise<{ id: string; starred?: number }> {
+    return this.#serial(async () => {
+      if (typeof on !== 'boolean') throw new StoreError(400, 'invalid star');
+      const { id, meta } = this.#known(key);
+      const { starred, ...rest } = meta;
+      const next: ArtifactMeta = on ? { ...rest, starred: starred ?? this.#c.now() } : rest;
+      await this.#save(id, next);
+      return { id, starred: next.starred };
+    });
+  }
+
   #known(key: string): { id: string; meta: ArtifactMeta } {
     const id = this.resolve(key);
     const meta = id && this.#meta.get(id);

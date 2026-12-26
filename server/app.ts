@@ -87,9 +87,15 @@ export function createHandler(deps: AppDeps) {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
     if (req.method === 'POST') {
+      const action =
+        /^\/_api\/(?:publish|artifacts\/([^/]+)\/(edit|remove|restore|star|move))$/.exec(path);
       // nginx sets this header from the verified client certificate and overwrites any sent value.
-      if (req.headers['x-artifact-writer'] !== '1') return json(res, 403, { error: 'forbidden' });
-      const action = /^\/_api\/(?:publish|artifacts\/([^/]+)\/(edit|remove|restore))$/.exec(path);
+      const writer = req.headers['x-artifact-writer'] === '1';
+      // Readers may star and change the folder, but only from our own pages: a published page has no origin, so it
+      // counts as cross-site.
+      const reader =
+        /^(star|move)$/.test(action?.[2] ?? '') && req.headers['sec-fetch-site'] === 'same-origin';
+      if (!writer && !reader) return json(res, 403, { error: 'forbidden' });
       if (!action) return json(res, 404, { error: 'not found' });
       try {
         const input = await body(req);
@@ -101,7 +107,11 @@ export function createHandler(deps: AppDeps) {
               ? await store.remove(key)
               : verb === 'restore'
                 ? await store.restore(key)
-                : await store.publish(input as Publish);
+                : verb === 'star'
+                  ? await store.star(key, (input as { on?: unknown }).on)
+                  : verb === 'move'
+                    ? await store.edit(key, { project: (input as Edit).project })
+                    : await store.publish(input as Publish);
         changed();
         return json(res, 200, out);
       } catch (err) {

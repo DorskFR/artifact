@@ -3,10 +3,13 @@ import {
   type ArtifactSummary,
   arrange,
   entryUrl,
+  folders,
   formatBytes,
   groupByDay,
   kindCounts,
-  projectCounts,
+  NO_FOLDER,
+  neighbours,
+  starred,
 } from './view.ts';
 
 const DAY = 86_400_000;
@@ -95,13 +98,45 @@ describe('projects', () => {
     art('d'),
   ];
 
-  it('counts projects by name', () => {
-    expect(projectCounts(items)).toEqual([
-      ['api', 1],
-      ['web', 2],
-    ]);
+  it('filters by no folder', () => {
+    expect(arrange(items, '', 'all', 'title', NO_FOLDER).map((a) => a.title)).toEqual(['d']);
   });
   it('filters by project', () => {
     expect(arrange(items, '', 'all', 'title', 'web').map((a) => a.title)).toEqual(['a', 'c']);
+  });
+});
+
+describe('folders', () => {
+  const items = [
+    art('a', { project: 'web', created: NOW - 3 * DAY, updated: NOW - 3 * DAY }),
+    art('b', { project: 'api', created: NOW - 2 * DAY, updated: NOW - 2 * DAY }),
+    art('c', { project: 'web', created: NOW - DAY, updated: NOW - DAY, starred: 2 }),
+    art('d', { project: 'api', created: NOW - 9 * DAY, updated: NOW, starred: 1 }),
+    art('e', { project: 'one' }),
+    art('f'),
+  ];
+
+  it('sorts by name, puts small ones apart and counts the rest', () => {
+    const { main, more, none } = folders(items, 2);
+    expect(main.map((f) => [f.name, f.count])).toEqual([
+      ['api', 2],
+      ['web', 2],
+    ]);
+    expect(more.map((f) => f.name)).toEqual(['one']);
+    expect(none).toBe(1);
+  });
+  it('lists the starred ones in the order they were starred', () => {
+    expect(starred(items).map((a) => a.title)).toEqual(['d', 'c']);
+  });
+  it('groups a folder by month', () => {
+    const groups = groupByDay(arrange(items, '', 'all', 'newest', 'web'), 'newest', NOW, 'month');
+    expect(groups.map((g) => g.key)).toEqual(['2026-11']);
+  });
+  it('finds the neighbours in the same folder', () => {
+    expect(neighbours(items, items[0]?.id ?? '')).toMatchObject({
+      newer: { title: 'c' },
+      older: undefined,
+    });
+    expect(neighbours(items, 'gone').all).toEqual([]);
   });
 });

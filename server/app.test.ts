@@ -110,6 +110,29 @@ describe('createHandler', () => {
     expect(a.history).toHaveLength(1);
   });
 
+  it('lets a reader star and move from our own pages only', async () => {
+    await mkdir(join(dir, '_staging', ID));
+    await writeFile(join(dir, '_staging', ID, 'index.html'), 'x');
+    const made = { staging: ID, files: { 'index.html': sha('x') }, slug: 'disk-plan' };
+    expect((await post('/_api/publish', made, writer)).status).toBe(200);
+    const path = '/_api/artifacts/disk-plan/star';
+    const move = '/_api/artifacts/disk-plan/move';
+    for (const site of ['cross-site', 'same-site', 'none'])
+      for (const p of [path, move])
+        expect((await post(p, { on: true }, { 'sec-fetch-site': site })).status).toBe(403);
+    expect((await post(path, { on: true })).status).toBe(403);
+    const own = { 'sec-fetch-site': 'same-origin' };
+    expect((await post('/_api/artifacts/disk-plan/edit', {}, own)).status).toBe(403);
+    expect((await post(path, { on: 'yes' }, own)).status).toBe(400);
+    expect((await post(path, { on: true }, own)).status).toBe(200);
+    const get = async () => (await fetch(`${base}/_api/artifacts/disk-plan`)).json();
+    expect((await get()).starred).toBeGreaterThan(0);
+    await post(path, { on: false }, own);
+    await post(move, { project: 'web', title: 'Mine now' }, own);
+    expect(await get()).toMatchObject({ project: 'web', title: ID });
+    expect((await get()).starred).toBeUndefined();
+  });
+
   it('answers bad input with a client error', async () => {
     expect((await post('/_api/publish', { staging: '../a' }, writer)).status).toBe(400);
     expect((await post('/_api/publish', [], writer)).status).toBe(400);

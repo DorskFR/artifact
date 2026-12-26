@@ -8,13 +8,15 @@
     pageUrl,
     thumbUrl,
   } from '../view.ts';
+  import { ahead } from '../ahead.ts';
   import { m } from '../paraglide/messages.js';
+  import StarButton from './StarButton.svelte';
 
   let { a, onselect }: { a: ArtifactSummary; onselect: (id: string) => void } = $props();
 </script>
 
 <Card as="section" padding="none" overflow="hidden" class="art-card">
-  <a class="thumb" href={pageUrl(a)} target="_blank" rel="noopener" tabindex="-1">
+  <a {@attach ahead} class="thumb" href={pageUrl(a)} tabindex="-1">
     <Artwork
       src={a.thumbnailable ? thumbUrl(a) : null}
       alt=""
@@ -27,7 +29,8 @@
   </a>
   <div class="body">
     <div class="head">
-      <a class="title" href={pageUrl(a)} target="_blank" rel="noopener" title={a.title}>{a.title}</a>
+      <a class="title" href={pageUrl(a)} title={a.title}>{a.title}</a>
+      <StarButton id={a.id} starred={!!a.starred} />
       <IconButton icon="info" label={m.details()} box="sm" variant="ghost" onclick={() => onselect(a.id)} />
     </div>
     <div class="meta">
@@ -49,6 +52,10 @@
   .thumb {
     display: block;
     padding: var(--sp-2) var(--sp-2) 0;
+  }
+  /* The kit's placeholder takes its hue from a name; without one every card was the same red. */
+  .thumb :global(.artwork) {
+    background: var(--surface-fill-2) !important;
   }
   .thumb :global(.img) {
     object-position: top center;

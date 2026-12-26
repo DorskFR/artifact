@@ -25,9 +25,18 @@
     versionLabel,
   } from '../view.ts';
   import { m } from '../paraglide/messages.js';
+  import FolderPicker from './FolderPicker.svelte';
 
-  let { summary, onclose }: { summary: ArtifactSummary | undefined; onclose: () => void } =
-    $props();
+  let {
+    summary,
+    compareUrl,
+    onclose,
+  }: {
+    summary: ArtifactSummary | undefined;
+    /** Comparison of the shown version, when its page is open. */
+    compareUrl?: string;
+    onclose: () => void;
+  } = $props();
 
   let detail = $state<ArtifactDetail>();
   let failed = $state(false);
@@ -63,7 +72,7 @@
 <Drawer open={!!summary} title={summary?.title ?? ''} icon={summary ? KIND_ICON[summary.kind] : undefined} width="min(560px, 100vw)" {onclose}>
   {#if summary}
     <Stack gap="var(--sp-4)">
-      <a href={pageUrl(summary)} target="_blank" rel="noopener" class="preview">
+      <a href={pageUrl(summary)} class="preview">
         <Artwork
           src={summary.thumbnailable ? thumbUrl(summary) : null}
           alt={summary.title}
@@ -74,17 +83,15 @@
         />
       </a>
       <div class="actions">
-        <Button variant="primary" as="a" href={pageUrl(summary)} target="_blank" rel="noopener">{m.drawer_open()}</Button>
+        <Button variant="primary" as="a" href={pageUrl(summary)}>{m.drawer_open()}</Button>
         <CopyButton text={link} label={m.drawer_copy_link()} showLabel />
         <CopyButton text={new URL(entryUrl(summary), location.origin).href} label={m.drawer_copy_raw()} showLabel />
       </div>
       <dl class="facts">
         <dt>{m.fact_kind()}</dt>
         <dd><Badge size="sm" icon={KIND_ICON[summary.kind]}>{kindLabel(summary.kind)}</Badge></dd>
-        {#if summary.project}
-          <dt>{m.fact_project()}</dt>
-          <dd>{summary.project}</dd>
-        {/if}
+        <dt>{m.fact_project()}</dt>
+        <dd>{#key summary.id}<FolderPicker id={summary.id} project={summary.project} />{/key}</dd>
         <dt>{m.fact_uploaded()}</dt>
         <dd><Timestamp value={summary.created} mode="datetime" details /></dd>
         {#if summary.updated - summary.created > 60_000}
@@ -120,6 +127,7 @@
               </li>
             {/each}
           </ul>
+          {#if compareUrl}<Link href={compareUrl} data-sveltekit-replacestate onclick={onclose}>{m.compare_start()}</Link>{/if}
         </section>
       {/if}
       {#if detail?.related?.length}
