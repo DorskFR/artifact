@@ -9,6 +9,8 @@ class Library {
   now = $state(Date.now());
   /** The entry before this one in the browser's history is the list. */
   fromList = $state(false);
+  /** How many cards of which list are drawn; going back needs the same height again. */
+  drawn = $state.raw({ list: '', count: 0 });
   #writing = 0;
 
   async refresh() {
