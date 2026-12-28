@@ -15,6 +15,7 @@ class Library {
   /** How many cards of which list are drawn; going back needs the same height again. */
   drawn = $state.raw({ list: '', count: 0 });
   #writing = 0;
+  #last: Promise<unknown> = Promise.resolve();
 
   async refresh() {
     try {
@@ -34,6 +35,13 @@ class Library {
     }
   }
 
+  /** One after the other: of two quick clicks the second has to win. */
+  #inTurn(save: () => Promise<unknown>) {
+    const next = this.#last.then(save);
+    this.#last = next.catch(() => undefined);
+    return next;
+  }
+
   async #change(id: string, now: Partial<ArtifactSummary>, save: () => Promise<unknown>) {
     const before = this.items.find((a) => a.id === id);
     const put = (to: Partial<ArtifactSummary>) => {
@@ -42,7 +50,7 @@ class Library {
     this.#writing++;
     put(now);
     try {
-      await save();
+      await this.#inTurn(save);
     } catch {
       if (before) {
         const { starred, project, visibleTo, seenBy } = before;
@@ -72,7 +80,7 @@ class Library {
     this.#writing++;
     this.folders = { ...before, [folder]: visibleTo };
     try {
-      await setFolderVisible(folder, visibleTo);
+      await this.#inTurn(() => setFolderVisible(folder, visibleTo));
     } catch {
       this.folders = before;
     } finally {

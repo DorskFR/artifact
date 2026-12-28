@@ -202,6 +202,31 @@ for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
       if (!owner) expect(Object.keys(meta).sort()).toEqual(['hmmEndpoint', 'owner', 'version']);
     });
 
+    it('is sent no name of a page or folder it does not see, on any route', async () => {
+      const folderOf: Record<string, string> = {
+        [SECRET]: 'plans',
+        [WORK]: 'work',
+        [CLOSED]: 'work',
+        [KIN]: 'plans',
+      };
+      const own = new Set(sees.flatMap((x) => [slugOf[x], folderOf[x]]));
+      const foreign = [...Object.values(slugOf), 'plans', 'work'].filter((x) => !own.has(x));
+      for (const [name, e] of Object.entries(EXPECTED))
+        for (const page of [...PAGES, GONE, NOWHERE]) {
+          const all = [await get(e.path(page), headers)];
+          if (!owner)
+            all.push(
+              await post(e.path(page), headers).then(async (r) => ({
+                status: r.status,
+                body: await r.text(),
+                headers: [...r.headers],
+              })),
+            );
+          const sent = JSON.stringify(all);
+          if (!owner) for (const x of foreign) expect(sent, `${name}: ${x}`).not.toContain(x);
+        }
+    });
+
     if (!owner)
       it.each(changes)('%s: refused alike, whatever is there', async (_, e) => {
         for (const page of [...PAGES, GONE, NOWHERE]) {
