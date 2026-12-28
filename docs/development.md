@@ -2,7 +2,7 @@
 
 ```sh
 npm ci
-ARTIFACT_ROOT=./tmp/data/a ARTIFACT_CACHE=./tmp/cache npm run dev:server
+ARTIFACT_ROOT=./tmp/data/a ARTIFACT_CACHE=./tmp/cache ARTIFACT_OPEN=1 npm run dev:server
 npm run dev     # vite on :5173, proxies /_api and /version to :8081 and /a to nginx on :8080
 npm run check   # typecheck + biome + tsumikit-lint + tests
 ```

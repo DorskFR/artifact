@@ -111,5 +111,12 @@
   "folder_new_name": "Name of the new folder",
   "folder_create": "Move into the new folder",
   "folder_cancel": "Cancel",
-  "folder_pick": "Folder"
+  "folder_pick": "Folder",
+  "folder_seen": "{folder} · seen by {who}",
+  "seen_page": "Who can see this page: {who}",
+  "seen_folder": "Who can see this folder: {who}",
+  "seen_by_owner": "Only me",
+  "seen_by_group": "Me and {group}",
+  "seen_as_folder": "Like the folder: {who}",
+  "seen_who_owner": "only me"
 }

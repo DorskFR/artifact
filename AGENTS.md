@@ -7,8 +7,9 @@ Public repository: no private hosts, tickets, names or artifact content in code,
 - nginx config and the upload CLI live in the deployment repository. A change to the paths in `README.md` needs both.
 - Versions never change and publishing is all or nothing. Nothing may write into `a/` or `v/` except `Store`.
 - Existing `/a/<id>/` links must keep working. Never delete an artifact outside `Store`.
-- Pages under `/a/` and `/v/` are untrusted HTML. Versions with a `.sandbox` file are served without an origin (nginx sets the header); older ones share ours.
+- Pages under `/a/` and `/v/` are untrusted HTML. They are served without an origin (nginx sets the header).
 
+- Who sees what is a security boundary. Every route in `app.ts` names its access and has a line in `access.test.ts`; hidden and missing answer alike.
 - Sharing is a security boundary. `shares.ts` decides what is approved; the public server trusts nothing on disk. Any change needs its negative test in `share.test.ts`, shown to fail without the change.
 
 Checks: `npm run check`. Setup, screenshots and release: `docs/development.md`.

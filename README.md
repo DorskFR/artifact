@@ -30,7 +30,7 @@ flowchart LR
 ```sh
 mkdir -p data/a/0123456789abcdef0123456789abcdef
 echo '<title>Hello</title>' > data/a/0123456789abcdef0123456789abcdef/index.html
-docker run --rm -p 8081:8081 -v "$PWD/data:/data" -e ARTIFACT_CACHE=/tmp/thumbs \
+docker run --rm -p 8081:8081 -v "$PWD/data:/data" -e ARTIFACT_CACHE=/tmp/thumbs -e ARTIFACT_OPEN=1 \
   ghcr.io/dorskfr/artifact:latest
 ```
 
@@ -43,31 +43,58 @@ Open http://localhost:8081.
 
 ## Endpoints
 
-| Path                               | Returns                                                                                      |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /_api/artifacts`              | every artifact, newest first: id, title, entry, kind, created/updated (ms), size, file count |
-| `GET /_api/artifacts/:id`          | the same plus the file tree                                                                  |
-| `GET /_api/thumbs/:id?v=<updated>` | a 640×400 thumbnail (webp, or png for PDFs); 404 when there is none                          |
-| `GET /p/:key`                      | the artifact under a header with its versions and origins; `?v=<n>` shows version n          |
-| `POST /_api/publish`               | turn an upload in `_staging/<id>/` into an artifact, or a new version of `to` or `id`        |
-| `POST /_api/artifacts/:key/edit`   | change `title`, `slug`, `project`, `session`; add `refs` and `related`                       |
-| `POST /_api/artifacts/:key/star`   | `{"on":true}` stars it, `false` takes the star off                                           |
-| `POST /_api/artifacts/:key/move`   | `{"project":"…"}` puts it into another folder                                                |
-| `POST /_api/artifacts/:key/remove` | remove, undoable for 30 days                                                                 |
-| `POST /_api/artifacts/:id/restore` | bring back a removed artifact                                                                |
-| `GET /version`                     | `{"version":"x.y.z"}`                                                                        |
-| `GET /healthz`                     | `{"ok":true}`                                                                                |
+| Path                                   | Returns                                                                                      |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /_api/artifacts`                  | every artifact, newest first: id, title, entry, kind, created/updated (ms), size, file count |
+| `GET /_api/artifacts/:id`              | the same plus the file tree                                                                  |
+| `GET /_api/thumbs/:id?v=<updated>`     | a 640×400 thumbnail (webp, or png for PDFs); 404 when there is none                          |
+| `GET /p/:key`                          | the artifact under a header with its versions and origins; `?v=<n>` shows version n          |
+| `POST /_api/publish`                   | turn an upload in `_staging/<id>/` into an artifact, or a new version of `to` or `id`        |
+| `POST /_api/artifacts/:key/edit`       | change `title`, `slug`, `project`, `session`; add `refs` and `related`                       |
+| `POST /_api/artifacts/:key/star`       | `{"on":true}` stars it, `false` takes the star off                                           |
+| `POST /_api/artifacts/:key/move`       | `{"project":"…"}` puts it into another folder                                                |
+| `POST /_api/artifacts/:key/visibility` | `{"visibleTo":["team"]}`, `[]` for the owner alone, `null` to follow the folder              |
+| `POST /_api/folders/:name/visibility`  | `{"visibleTo":["team"]}` for everything in it that has no setting of its own                 |
+| `POST /_api/artifacts/:key/remove`     | remove, undoable for 30 days                                                                 |
+| `POST /_api/artifacts/:id/restore`     | bring back a removed artifact                                                                |
+| `GET /version`                         | `{"version":"x.y.z"}`                                                                        |
+| `GET /healthz`                         | `{"ok":true}`                                                                                |
 
-`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client. Only `star` and `move` also work without it, for requests from the app's own pages.
+`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client. `star`, `move` and the two `visibility` calls also work without it, for the owner and from the app's own pages.
 
 A folder in the sidebar is a `project`. Give every upload one.
+
+## Who sees what
+
+The owner sees and changes everything. Everybody else only reads, and only what is open to one of their groups; the rest answers like an address that does not exist. A new artifact is the owner's alone unless its folder says otherwise.
+
+The proxy names the groups of the caller in `X-Artifact-Groups` (`team,family`). It must always set that header itself, from its own authorization, and drop what a client sends. Files under `/a/` and `/v/` do not pass through this server, so the proxy asks before it serves one:
+
+```nginx
+location = /_visible {
+    internal;
+    proxy_pass_request_body off;
+    proxy_set_header X-Artifact-Groups $groups;
+    proxy_pass http://127.0.0.1:8081/_visible/$artifact;   # 204 or 403
+}
+location ~ "^/a/(?<artifact>[0-9a-f]{32})/" {
+    auth_request /_visible;
+    error_page 403 = @missing;                             # location @missing { return 404; }
+}
+```
+
+- `/_visible` answers with `X-Artifact-Shared: 1` for an artifact others see. Serve those with `no-cache`, or a browser keeps them after the right is gone.
+- `/_rights` answers 204. Versions before 0.11.0 know neither address and show everything, so asking there first keeps an old image from doing that.
+- Send every page with a `sandbox` policy without `allow-same-origin`. Otherwise its scripts act in the name of whoever opens it.
+- The renderer has no groups. Give it an address of its own, `ARTIFACT_ORIGIN`, that only this server reaches.
 
 ## Versions
 
 ```text
 v/<id>/<n>/    complete versions, never changed; unchanged files are hard links
 a/<id>         link to the latest version
-meta/<id>.json name, origins, version list
+meta/<id>.json name, origins, version list, who sees it
+folders.json   who sees the artifacts of a folder
 _staging/<id>/ uploads waiting for publish, dropped after a day
 .trash/<id>/   removed artifacts, dropped after 30 days
 ```
@@ -102,25 +129,30 @@ flowchart LR
 - Shared pages run in a sandbox without network access. Pages that fetch data files or use browser storage do not work when shared.
 - The link is a secret in the address: a gateway that logs paths logs it.
 
-| Variable           | Used by | Effect                                                                          |
-| ------------------ | ------- | ------------------------------------------------------------------------------- |
-| `SHARE_PASSKEYS`   | both    | `[{"id":…,"key":…}]`; the approval page prints the entry when the list is empty |
-| `SHARE_ADMIN_URL`  | all     | address of the approval page                                                    |
-| `SHARE_PUBLIC_URL` | both    | address of the public server                                                    |
-| `SHARE_ORIGIN`     | public  | the read-only server                                                            |
-| `SHARE_STATS_URL`  | admin   | `http://<public server>:8085`, for the number of opens                          |
-| `ARTIFACT_URL`     | admin   | artifact host, for the preview                                                  |
+| Variable                 | Used by | Effect                                                                          |
+| ------------------------ | ------- | ------------------------------------------------------------------------------- |
+| `SHARE_PASSKEYS`         | both    | `[{"id":…,"key":…}]`; the approval page prints the entry when the list is empty |
+| `SHARE_ADMIN_URL`        | all     | address of the approval page                                                    |
+| `SHARE_PUBLIC_URL`       | both    | address of the public server                                                    |
+| `SHARE_ORIGIN`           | public  | the read-only server                                                            |
+| `SHARE_STATS_URL`        | admin   | `http://<public server>:8085`, for the number of opens                          |
+| `ARTIFACT_GROUPS_HEADER` | admin   | header with the caller's groups; only the owner gets an answer                  |
+| `ARTIFACT_URL`           | admin   | artifact host, for the preview                                                  |
 
 ## Configuration
 
-| Variable                | Default                 | Effect                                                 |
-| ----------------------- | ----------------------- | ------------------------------------------------------ |
-| `ARTIFACT_ROOT`         | `/data/a`               | Live artifacts; the rest of the layout is next to it   |
-| `ARTIFACT_CACHE`        | `/cache/thumbs`         | Thumbnail cache                                        |
-| `ARTIFACT_ORIGIN`       | `http://127.0.0.1:8080` | nginx origin the renderer loads pages from             |
-| `ARTIFACT_WARM_MS`      | `60000`                 | Interval for pre-rendering missing thumbnails, `0` off |
-| `ARTIFACT_HMM_ENDPOINT` | empty                   | Feedback panel endpoint; empty hides the panel         |
-| `HOST` / `PORT`         | `127.0.0.1` / `8081`    | Listen address (image: `0.0.0.0`)                      |
+| Variable                 | Default                 | Effect                                                 |
+| ------------------------ | ----------------------- | ------------------------------------------------------ |
+| `ARTIFACT_ROOT`          | `/data/a`               | Live artifacts; the rest of the layout is next to it   |
+| `ARTIFACT_CACHE`         | `/cache/thumbs`         | Thumbnail cache                                        |
+| `ARTIFACT_ORIGIN`        | `http://127.0.0.1:8080` | nginx origin the renderer loads pages from             |
+| `ARTIFACT_WARM_MS`       | `60000`                 | Interval for pre-rendering missing thumbnails, `0` off |
+| `ARTIFACT_HMM_ENDPOINT`  | empty                   | Feedback panel endpoint; empty hides the panel         |
+| `ARTIFACT_OWNER_GROUP`   | `admin`                 | Group of the owner                                     |
+| `ARTIFACT_GROUPS`        | empty                   | Groups offered in the menus, `team,family`             |
+| `ARTIFACT_GROUPS_HEADER` | `x-artifact-groups`     | Header with the caller's groups                        |
+| `ARTIFACT_OPEN`          | empty                   | `1`: no groups, everybody is the owner                 |
+| `HOST` / `PORT`          | `127.0.0.1` / `8081`    | Listen address (image: `0.0.0.0`)                      |
 
 Logs are JSON lines on stdout.
 

@@ -31,6 +31,8 @@ export interface ArtifactMeta {
   versions: ArtifactVersion[];
   /** When the owner starred it (ms). */
   starred?: number;
+  /** Groups that see it besides the owner; without it the folder decides. */
+  visibleTo?: string[];
 }
 
 export interface RelatedArtifact {
@@ -53,6 +55,10 @@ export interface ArtifactSummary {
   project?: string;
   versions?: number;
   starred?: number;
+  /** Its own setting, told to the owner only. */
+  visibleTo?: string[];
+  /** Who sees it in the end, told to the owner only. */
+  seenBy?: readonly string[];
 }
 
 export interface ArtifactDetail extends ArtifactSummary {

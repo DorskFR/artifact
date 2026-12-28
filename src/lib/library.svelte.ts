@@ -1,4 +1,4 @@
-import { listArtifacts, setFolder, setStar } from './api.ts';
+import { getMeta, listArtifacts, setFolder, setFolderVisible, setStar, setVisible } from './api.ts';
 import type { ArtifactSummary } from './view.ts';
 
 /** Outlives the pages, so going back shows the list at once and at the same place. */
@@ -7,16 +7,25 @@ class Library {
   loaded = $state(false);
   error = $state<string>();
   now = $state(Date.now());
+  owner = $state(false);
+  groups = $state.raw<readonly string[]>([]);
+  folders = $state.raw<Record<string, readonly string[]>>({});
   /** The entry before this one in the browser's history is the list. */
   fromList = $state(false);
   /** How many cards of which list are drawn; going back needs the same height again. */
   drawn = $state.raw({ list: '', count: 0 });
   #writing = 0;
+  #last: Promise<unknown> = Promise.resolve();
 
   async refresh() {
     try {
-      const items = await listArtifacts();
-      if (!this.#writing) this.items = items;
+      const [items, meta] = await Promise.all([listArtifacts(), getMeta()]);
+      this.owner = meta.owner;
+      this.groups = meta.groups ?? [];
+      if (!this.#writing) {
+        this.items = items;
+        this.folders = meta.folders ?? {};
+      }
       this.now = Date.now();
       this.error = undefined;
     } catch (e) {
@@ -24,6 +33,13 @@ class Library {
     } finally {
       this.loaded = true;
     }
+  }
+
+  /** One after the other: of two quick clicks the second has to win. */
+  #inTurn(save: () => Promise<unknown>) {
+    const next = this.#last.then(save);
+    this.#last = next.catch(() => undefined);
+    return next;
   }
 
   async #change(id: string, now: Partial<ArtifactSummary>, save: () => Promise<unknown>) {
@@ -34,9 +50,12 @@ class Library {
     this.#writing++;
     put(now);
     try {
-      await save();
+      await this.#inTurn(save);
     } catch {
-      if (before) put({ starred: before.starred, project: before.project });
+      if (before) {
+        const { starred, project, visibleTo, seenBy } = before;
+        put({ starred, project, visibleTo, seenBy });
+      }
     } finally {
       this.#writing--;
     }
@@ -48,6 +67,26 @@ class Library {
 
   move(id: string, project: string) {
     return this.#change(id, { project }, () => setFolder(id, project));
+  }
+
+  open(id: string, visibleTo: string[] | null, seenBy: readonly string[]) {
+    return this.#change(id, { visibleTo: visibleTo ?? undefined, seenBy }, () =>
+      setVisible(id, visibleTo),
+    );
+  }
+
+  async openFolder(folder: string, visibleTo: string[]) {
+    const before = this.folders;
+    this.#writing++;
+    this.folders = { ...before, [folder]: visibleTo };
+    try {
+      await this.#inTurn(() => setFolderVisible(folder, visibleTo));
+    } catch {
+      this.folders = before;
+    } finally {
+      this.#writing--;
+    }
+    await this.refresh();
   }
 
   watch() {

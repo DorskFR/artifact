@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { accessConfig } from './access.ts';
 import { createHandler } from './app.ts';
 import { sha } from './store.test-util.ts';
 import { Store } from './store.ts';
@@ -22,6 +23,8 @@ beforeEach(async () => {
   await store.open();
   const handle = createHandler({
     store,
+    access: accessConfig({ ARTIFACT_OPEN: '1' }),
+    groups: ['work'],
     changed: () => undefined,
     measure: async () => undefined,
     root: join(dir, 'a'),
@@ -53,6 +56,9 @@ describe('createHandler', () => {
       version: '1.2.3',
       hmmEndpoint: 'https://feedback.example',
       shareAdmin: 'https://approve.example',
+      owner: true,
+      groups: ['work'],
+      folders: {},
     });
   });
 
