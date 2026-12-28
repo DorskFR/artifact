@@ -38,5 +38,5 @@
 {#snippet trigger()}<Icon name={seenBy.length ? 'users' : 'lock'} size={16} />{/snippet}
 
 {#if library.owner}
-  <Menu label={folder === undefined ? m.seen_page({ who: audience(seenBy) }) : m.seen_folder({ who: audience(seenBy) })} {items} {trigger} box="sm" placement="bottom-end" />
+  <Menu label={folder === undefined ? m.seen_page({ who: audience(seenBy) }) : m.seen_folder({ who: audience(seenBy) })} {items} {trigger} box="sm" placement={folder === undefined ? 'bottom-end' : 'bottom-start'} />
 {/if}
