@@ -8,6 +8,7 @@
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
   import Frame from '#lib/ui/Frame.svelte';
   import StarButton from '#lib/ui/StarButton.svelte';
+  import VisibilityMenu from '#lib/ui/VisibilityMenu.svelte';
   import VersionCompare from '#lib/ui/VersionCompare.svelte';
   import { openOutside, savedView, saveView } from '#lib/frame.ts';
   import {
@@ -30,7 +31,7 @@
   let shareAdmin = $state('');
 
   getMeta().then(
-    (meta) => (shareAdmin = meta.shareAdmin),
+    (meta) => (shareAdmin = meta.shareAdmin ?? ''),
     () => undefined,
   );
 
@@ -103,6 +104,7 @@
       <IconButton as="a" href={near.newer && pageUrl(near.newer)} disabled={!near.newer} icon="chevron-left" label={m.newer_in_folder({ folder: folderName(folder), title: near.newer?.title ?? '' })} box="sm" variant="ghost" />
       <IconButton as="a" href={near.older && pageUrl(near.older)} disabled={!near.older} icon="chevron-right" label={m.older_in_folder({ folder: folderName(folder), title: near.older?.title ?? '' })} box="sm" variant="ghost" />
     {/if}
+    {#if listed}<VisibilityMenu a={listed} />{/if}
     {#if a}<StarButton id={a.id} starred={!!starredNow} />{/if}
     {#if history.length > 1}
       <span class="versions"><Select

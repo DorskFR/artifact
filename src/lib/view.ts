@@ -94,6 +94,9 @@ export interface Folder {
   count: number;
 }
 
+/** Who sees it besides the owner, in words. */
+export const audience = (groups: readonly string[]) => groups.join(', ') || m.seen_who_owner();
+
 /** By name; folders with fewer than `small` go to `more`. */
 export function folders(
   items: readonly ArtifactSummary[],

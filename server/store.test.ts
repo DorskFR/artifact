@@ -143,11 +143,11 @@ describe('publish', () => {
     await publish(id('c'), { 'index.html': '<title>Three</title>' }, { related: ['one'] });
     expect(
       store
-        .related(A)
+        .related(A, () => true)
         .map((r) => r.slug)
         .sort(),
     ).toEqual(['three', 'two']);
-    expect(store.related(id('c')).map((r) => r.slug)).toEqual(['one']);
+    expect(store.related(id('c'), () => true).map((r) => r.slug)).toEqual(['one']);
   });
 });
 

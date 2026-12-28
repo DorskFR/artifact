@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { accessConfig } from './access.ts';
 import { softPasskey } from './share.test-util.ts';
 import { type AdminDeps, createAdminHandler, Shares } from './share-admin.ts';
 import { banner, createShareServer, safePath } from './share-server.ts';
@@ -16,6 +17,8 @@ import {
   type ShareRecord,
 } from './shares.ts';
 
+const access = accessConfig({ ARTIFACT_GROUPS_HEADER: 'x-gate-groups' });
+const OWNER = { 'x-gate-groups': 'admin' };
 const ADMIN = 'https://approve.example';
 const PUBLIC = 'https://share.example';
 const A = 'a'.repeat(32);
@@ -126,6 +129,7 @@ beforeEach(async () => {
     artifactOrigin: 'https://a.example',
     publicOrigin: PUBLIC,
     trust,
+    access,
     page: '<style></style><script></script>',
     now: () => now,
     log: log as never,
@@ -399,7 +403,7 @@ describe('approval page', () => {
   const post = (path: string, headers: Record<string, string>) =>
     fetch(admin + path, {
       method: 'POST',
-      headers,
+      headers: { ...OWNER, ...headers },
       body: JSON.stringify({ artifact: A, version: 1, hash: 'f'.repeat(64) }),
     });
 
@@ -414,8 +418,30 @@ describe('approval page', () => {
     expect((await post('/api/prepare', { ...json, origin: ADMIN })).status).toBe(200);
   });
 
+  it('answers nobody but the owner', async () => {
+    const json = { 'content-type': 'application/json', origin: ADMIN };
+    const gone = { status: 404, body: '{"error":"not found"}' };
+    const others: Record<string, string>[] = [
+      {},
+      { 'x-gate-groups': 'work,everyone' },
+      { 'x-artifact-groups': 'admin', 'x-artifact-writer': '1' },
+    ];
+    for (const other of others) {
+      const headers = { ...json, ...other };
+      for (const path of ['/', '/api/state', '/api/state?artifact=plan', '/nothing']) {
+        const res = await fetch(admin + path, { headers });
+        expect({ status: res.status, body: await res.text() }).toEqual(gone);
+      }
+      for (const path of ['/api/prepare', '/api/approve', '/api/revoke']) {
+        const res = await fetch(admin + path, { method: 'POST', headers, body: '{}' });
+        expect({ status: res.status, body: await res.text() }).toEqual(gone);
+      }
+    }
+    expect((await fetch(`${admin}/healthz`)).status).toBe(200);
+  });
+
   it('cannot be framed and runs only its own script', async () => {
-    const { headers } = await fetch(admin);
+    const { headers } = await fetch(admin, { headers: OWNER });
     expect(headers.get('content-security-policy')).toMatch(/script-src 'sha256-[^']+';/);
     expect(headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(headers.get('cross-origin-opener-policy')).toBe('same-origin');
@@ -423,7 +449,7 @@ describe('approval page', () => {
 
   it('lists shares without their links', async () => {
     const s = await share();
-    const text = await (await fetch(`${admin}/api/state?artifact=plan`)).text();
+    const text = await (await fetch(`${admin}/api/state?artifact=plan`, { headers: OWNER })).text();
     expect(JSON.parse(text).shares).toHaveLength(1);
     expect(text).not.toContain(s.token);
   });

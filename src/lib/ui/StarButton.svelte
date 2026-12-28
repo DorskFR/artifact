@@ -6,6 +6,7 @@
   let { id, starred }: { id: string; starred: boolean } = $props();
 </script>
 
+{#if library.owner}
 <IconButton
   icon="star"
   label={starred ? m.unstar() : m.star()}
@@ -15,3 +16,4 @@
   variant="ghost"
   onclick={() => library.star(id, !starred)}
 />
+{/if}

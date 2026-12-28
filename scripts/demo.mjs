@@ -108,6 +108,7 @@ const ui = spawn('node', ['server/main.ts'], {
     ARTIFACT_ORIGIN: `http://127.0.0.1:${ORIGIN_PORT}`,
     ARTIFACT_DIST: join(repo, 'dist'),
     ARTIFACT_WARM_MS: '0',
+    ARTIFACT_OPEN: '1',
   },
 });
 

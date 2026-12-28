@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { link, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
+import { type AccessConfig, viewerOf } from './access.ts';
 import type { Clock } from './clock.ts';
 import { ID_RE, walk } from './index.ts';
 import { errorText, type Log } from './log.ts';
@@ -26,6 +27,7 @@ export interface AdminDeps {
   artifactOrigin: string;
   publicOrigin: string;
   trust: Trust;
+  access: AccessConfig;
   page: string;
   now: Clock;
   log: Log;
@@ -290,6 +292,11 @@ export function createAdminHandler(shares: Shares, deps: AdminDeps) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://local');
     if (url.pathname === '/healthz') return void res.end('ok');
+    // It names pages and ends shares without a passkey.
+    if (!viewerOf(req.headers, deps.access).owner) {
+      res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return void res.end('{"error":"not found"}');
+    }
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'no-referrer');

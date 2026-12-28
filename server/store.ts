@@ -14,6 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isGroup } from './access.ts';
 import type { Clock } from './clock.ts';
 import { ID_RE, inspect, SANDBOX, walk } from './index.ts';
 import { errorText, type Log } from './log.ts';
@@ -44,6 +45,8 @@ export interface Edit {
   session?: ArtifactRef;
   refs?: ArtifactRef[];
   related?: string[];
+  /** null hands the decision back to the folder. */
+  visibleTo?: string[] | null;
 }
 
 export interface Publish extends Edit {
@@ -102,6 +105,12 @@ function list<T>(v: unknown, name: string, each: (x: unknown) => T): T[] | undef
   return v.map(each);
 }
 
+function groupList(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 20 || !v.every(isGroup))
+    throw new StoreError(400, 'invalid groups');
+  return [...new Set(v)].sort();
+}
+
 const signature = (tree: readonly ArtifactFile[]) => {
   const h = createHash('sha256');
   for (const f of [...tree].sort((a, b) => (a.path < b.path ? -1 : 1)))
@@ -140,6 +149,7 @@ export class Store {
   readonly #trash: number;
   readonly #meta = new Map<string, ArtifactMeta>();
   readonly #slugs = new Map<string, string>();
+  readonly #folders = new Map<string, string[]>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(config: StoreConfig) {
@@ -172,6 +182,12 @@ export class Store {
       if (ID_RE.test(id))
         this.#index(id, JSON.parse(await readFile(this.#dir('meta', name), 'utf8')));
     }
+    const folders = await readFile(this.#dir('folders.json'), 'utf8').catch((err) => {
+      if (err.code === 'ENOENT') return '{}';
+      throw err;
+    });
+    for (const [name, groups] of Object.entries(JSON.parse(folders)))
+      this.#folders.set(name, groupList(groups));
     for (const ent of await readdir(this.#dir('a'), { withFileTypes: true }))
       if (ent.isDirectory() && ID_RE.test(ent.name))
         await this.#adopt(ent.name).catch((err) =>
@@ -194,17 +210,42 @@ export class Store {
     return this.#meta.get(id);
   }
 
+  /** Groups that see it besides the owner. Whatever is not known is the owner's alone. */
+  seenBy(id: string): readonly string[] {
+    const meta = this.#meta.get(id);
+    return meta?.visibleTo ?? this.#folders.get(meta?.project ?? '') ?? [];
+  }
+
+  folders(): Record<string, string[]> {
+    return Object.fromEntries(this.#folders);
+  }
+
+  setFolder(name: string, visibleTo: unknown): Promise<{ visibleTo: string[] }> {
+    return this.#serial(async () => {
+      const folder = text(name, 'folder', 80);
+      if (!folder) throw new StoreError(400, 'invalid folder');
+      const groups = groupList(visibleTo);
+      const next = new Map(this.#folders).set(folder, groups);
+      const path = this.#dir('folders.json');
+      await writeFile(`${path}.tmp`, JSON.stringify(Object.fromEntries(next)));
+      await rename(`${path}.tmp`, path);
+      this.#folders.set(folder, groups);
+      this.#c.log('info', 'folder visibility', { folder, visibleTo: groups });
+      return { visibleTo: groups };
+    });
+  }
+
   resolve(key: string): string | undefined {
     return ID_RE.test(key) ? key : this.#slugs.get(key);
   }
 
-  related(id: string): RelatedArtifact[] {
+  related(id: string, sees: (id: string) => boolean): RelatedArtifact[] {
     const own = this.#meta.get(id);
     if (!own) return [];
     const urls = new Set(own.refs.map((r) => r.url));
     const out: RelatedArtifact[] = [];
     for (const [other, m] of this.#meta) {
-      if (other === id) continue;
+      if (other === id || !sees(other)) continue;
       const linked = own.related.includes(other) || m.related.includes(id);
       if (linked || m.refs.some((r) => urls.has(r.url)))
         out.push({ id: other, slug: m.slug, title: m.title ?? m.pageTitle });
@@ -250,6 +291,8 @@ export class Store {
       return other;
     });
     if (related) next.related = [...new Set([...meta.related, ...related])].filter((x) => x !== id);
+    if (e.visibleTo === null) delete next.visibleTo;
+    else if (e.visibleTo !== undefined) next.visibleTo = groupList(e.visibleTo);
     const slug = text(e.slug, 'address', SLUG_MAX);
     if (slug) {
       if (!SLUG_RE.test(slug) || ID_RE.test(slug)) throw new StoreError(400, 'invalid address');

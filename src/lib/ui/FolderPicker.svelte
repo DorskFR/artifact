@@ -2,6 +2,7 @@
   import { IconButton, Input, Select } from '@dorsk/tsumikit';
   import { library } from '../library.svelte.ts';
   import { m } from '../paraglide/messages.js';
+  import { audience } from '../view.ts';
 
   let { id, project }: { id: string; project: string | undefined } = $props();
 
@@ -12,7 +13,10 @@
   );
   const options = $derived([
     ...(current ? [] : [{ value: '', label: m.folder_none() }]),
-    ...names.map((value) => ({ value, label: value })),
+    ...names.map((value) => {
+      const who = library.folders[value] ?? [];
+      return { value, label: who.length ? m.folder_seen({ folder: value, who: audience(who) }) : value };
+    }),
     { value: NEW, label: m.folder_new() },
   ]);
   let naming = $state(false);
@@ -33,7 +37,9 @@
   }
 </script>
 
-{#if naming}
+{#if !library.owner}
+  {current || m.folder_none()}
+{:else if naming}
   <form onsubmit={create}>
     <Input bind:value={name} size="sm" maxlength={80} placeholder={m.folder_new_name()} aria-label={m.folder_new_name()} />
     <IconButton type="submit" icon="check" label={m.folder_create()} box="sm" variant="ghost" />

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { accessConfig } from './access.ts';
 import { systemClock } from './clock.ts';
 import { errorText, log } from './log.ts';
 import { createAdminHandler, Shares } from './share-admin.ts';
@@ -17,6 +18,8 @@ const deps = {
   publicOrigin: need('SHARE_PUBLIC_URL'),
   trust: { passkeys: parsePasskeys(env.SHARE_PASSKEYS), origin: need('SHARE_ADMIN_URL') },
   page: readFileSync(new URL('./share-admin.html', import.meta.url), 'utf8'),
+  // Without nginx in front a default name would be one that a client can send.
+  access: accessConfig({ ...env, ARTIFACT_GROUPS_HEADER: need('ARTIFACT_GROUPS_HEADER') }),
   now: systemClock,
   log,
 };

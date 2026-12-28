@@ -24,6 +24,7 @@
   import ArtifactCard from '#lib/ui/ArtifactCard.svelte';
   import ArtifactDrawer from '#lib/ui/ArtifactDrawer.svelte';
   import ArtifactRow from '#lib/ui/ArtifactRow.svelte';
+  import VisibilityMenu from '#lib/ui/VisibilityMenu.svelte';
   import Frame, { pane } from '#lib/ui/Frame.svelte';
   import {
     arrange,
@@ -34,6 +35,7 @@
     type KindFilter,
     kindCounts,
     kindLabel,
+    NO_FOLDER,
     SORT_LABEL,
     SORTS,
     type Sort,
@@ -186,6 +188,7 @@
     {#if project}
       <div class="folder">
         <Heading level={2} size="lg">{folderName(project)}</Heading>
+        {#if project !== NO_FOLDER}<VisibilityMenu folder={project} />{/if}
         {#if query && everywhere > visible.length}
           <a href={`/?q=${encodeURIComponent(query)}`}>{m.search_all({ count: everywhere })}</a>
         {/if}

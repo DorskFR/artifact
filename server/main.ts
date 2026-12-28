@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
+import { accessConfig, isGroup } from './access.ts';
 import { createHandler } from './app.ts';
 import { systemClock } from './clock.ts';
 import { measureFit } from './fit.ts';
@@ -32,7 +33,12 @@ const store = new Store({ data: dirname(resolve(ROOT)), now: systemClock, log })
 await store.open();
 const listing = new Listing(() => listArtifacts(ROOT, (id) => store.meta(id)), systemClock);
 
+const access = accessConfig(env);
+if (access.open) log('warn', 'ARTIFACT_OPEN is set: everybody sees every page');
+
 const handle = createHandler({
+  access,
+  groups: (env.ARTIFACT_GROUPS ?? '').split(',').filter(isGroup),
   root: ROOT,
   dist: resolve(env.ARTIFACT_DIST ?? 'dist'),
   version,
