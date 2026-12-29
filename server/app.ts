@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { type AccessConfig, maySee, type Viewer, viewerOf } from './access.ts';
+import type { Drawing } from './drawing.ts';
 import { type Fit, fitPage } from './fit.ts';
 import { describe, readArtifact } from './index.ts';
 import { type Edit, type Publish, type Store, StoreError } from './store.ts';
@@ -22,6 +23,8 @@ export interface AppDeps {
   changed: () => void;
   measure: (id: string) => Promise<Fit | undefined>;
   thumb: (a: ArtifactSummary) => Promise<string | undefined>;
+  /** The pages the renderer has open right now. */
+  drawing: Pick<Drawing, 'has'>;
 }
 
 const MIME: Record<string, string> = {
@@ -80,15 +83,25 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
  * page: names one page in its address; who may not see it gets the answer for a missing one.
  * gate: the same question, asked by nginx, which takes 403 for a no and 404 for a fault.
  * filtered: answers with what the viewer sees, and nothing else.
- * The two for changes: from the site's own pages too, or by the uploader alone.
+ * writer: for whoever may upload somewhere, for everybody else like nothing there.
+ * The two for changes, both from the site's own pages or by the uploader: `own-page-change` is the owner's alone;
+ * `manage-change` is also for groups that manage a folder, and the store checks every page against it.
  */
-export type Access = 'public' | 'page' | 'gate' | 'filtered' | 'own-page-change' | 'upload-change';
+export type Access =
+  | 'public'
+  | 'page'
+  | 'gate'
+  | 'filtered'
+  | 'writer'
+  | 'own-page-change'
+  | 'manage-change';
 
 interface Call {
   req: IncomingMessage;
   res: ServerResponse;
   url: URL;
   viewer: Viewer;
+  uploader: boolean;
   sees: (id: string) => boolean;
   /** First group of the address. */
   key: string;
@@ -126,15 +139,15 @@ export function createRoutes(deps: AppDeps): Route[] {
   const change = (
     name: string,
     path: RegExp,
-    access: 'own-page-change' | 'upload-change',
-    save: (key: string, input: Record<string, unknown>) => Promise<unknown>,
+    access: 'own-page-change' | 'manage-change',
+    save: (key: string, input: Record<string, unknown>, by: Viewer) => Promise<unknown>,
   ): Route => ({
     name,
     method: 'POST',
     path,
     access,
-    run: async ({ req, res, key }) => {
-      const out = await save(key, (await body(req)) as Record<string, unknown>);
+    run: async ({ req, res, key, viewer }) => {
+      const out = await save(key, (await body(req)) as Record<string, unknown>, viewer);
       deps.changed();
       json(res, 200, out);
     },
@@ -177,8 +190,50 @@ export function createRoutes(deps: AppDeps): Route[] {
           version,
           hmmEndpoint,
           owner: viewer.owner,
-          ...(viewer.owner ? { shareAdmin, groups: deps.groups, folders: store.folders() } : {}),
+          ...(viewer.owner
+            ? {
+                shareAdmin,
+                groups: deps.groups,
+                folders: store.folders(),
+                managers: store.managers(),
+              }
+            : store.managedBy(viewer).length
+              ? { manages: store.managedBy(viewer) }
+              : {}),
         }),
+    },
+    { name: 'upload-page', method: 'GET', path: /^\/upload$/, access: 'writer', run: shell },
+    {
+      name: 'removed',
+      method: 'GET',
+      path: /^\/_api\/removed$/,
+      access: 'writer',
+      run: async ({ res, viewer }) => json(res, 200, await store.removed(viewer)),
+    },
+    {
+      // Asked by nginx before it takes a file; not reachable from outside.
+      name: 'staging',
+      method: 'GET',
+      path: /^\/_may-upload\/([^/]+)$/,
+      access: 'public',
+      run: async ({ req, res, viewer, uploader, key }) => {
+        const own = uploader || req.headers['sec-fetch-site'] === 'same-origin';
+        const size = Number(req.headers['x-upload-size'] || Number.NaN);
+        const no = own ? await store.refuses(viewer, key, size) : 'hidden';
+        res.writeHead(no ? 403 : 204, no ? { 'x-refused': no } : {});
+        res.end();
+      },
+    },
+    {
+      // Asked by nginx for the renderer: a page it shows must not read the others.
+      name: 'drawing',
+      method: 'GET',
+      path: /^\/_drawing\/([^/]+)$/,
+      access: 'public',
+      run: ({ res, key }) => {
+        res.writeHead(deps.drawing.has(key) ? 204 : 403);
+        res.end();
+      },
     },
     {
       name: 'list',
@@ -269,17 +324,17 @@ export function createRoutes(deps: AppDeps): Route[] {
         res.end(fitPage(`/a/${id}/${a.entry.split('/').map(encodeURIComponent).join('/')}`));
       },
     },
-    change('publish', /^\/_api\/publish$/, 'upload-change', (_, input) =>
-      store.publish(input as unknown as Publish),
+    change('publish', /^\/_api\/publish$/, 'manage-change', (_, input, by) =>
+      store.publish(input as unknown as Publish, by),
     ),
-    change('edit', /^\/_api\/artifacts\/([^/]+)\/edit$/, 'upload-change', (key, input) =>
-      store.edit(key, input as Edit),
+    change('edit', /^\/_api\/artifacts\/([^/]+)\/edit$/, 'manage-change', (key, input, by) =>
+      store.edit(key, input as Edit, by),
     ),
-    change('remove', /^\/_api\/artifacts\/([^/]+)\/remove$/, 'upload-change', (key) =>
-      store.remove(key),
+    change('remove', /^\/_api\/artifacts\/([^/]+)\/remove$/, 'manage-change', (key, _, by) =>
+      store.remove(key, by),
     ),
-    change('restore', /^\/_api\/artifacts\/([^/]+)\/restore$/, 'upload-change', (key) =>
-      store.restore(key),
+    change('restore', /^\/_api\/artifacts\/([^/]+)\/restore$/, 'manage-change', (key, _, by) =>
+      store.restore(key, by),
     ),
     change('star', /^\/_api\/artifacts\/([^/]+)\/star$/, 'own-page-change', (key, input) =>
       store.star(key, input.on),
@@ -303,6 +358,12 @@ export function createRoutes(deps: AppDeps): Route[] {
       'own-page-change',
       (key, { visibleTo }) => store.setFolder(decoded(key), visibleTo),
     ),
+    change(
+      'folder-managers',
+      /^\/_api\/folders\/([^/]+)\/managers$/,
+      'own-page-change',
+      (key, { managedBy }) => store.setManagers(decoded(key), managedBy),
+    ),
   ];
 }
 
@@ -319,12 +380,15 @@ export function createHandler(deps: AppDeps, routes = createRoutes(deps)) {
     const viewer = viewerOf(req.headers, deps.access, uploader);
     const sees = (id: string) => maySee(viewer, store.seenBy(id));
     const forbidden = () => json(res, 403, { error: 'forbidden' });
-    if (method === 'POST' && !viewer.owner) return forbidden();
+    const writes = viewer.owner || store.managedBy(viewer).length > 0;
+    if (method === 'POST' && !writes) return forbidden();
 
     const route = routes.find((r) => r.method === method && r.path.test(url.pathname));
     if (!route) return missing(res);
     const key = route.path.exec(url.pathname)?.[1] ?? '';
-    const call = { req, res, url, viewer, sees, key, id: '' };
+    const call = { req, res, url, viewer, uploader, sees, key, id: '' };
+    // A published page has no origin, so what its scripts send counts as cross-site.
+    const ownPage = uploader || req.headers['sec-fetch-site'] === 'same-origin';
 
     switch (route.access) {
       case 'public':
@@ -339,12 +403,13 @@ export function createHandler(deps: AppDeps, routes = createRoutes(deps)) {
         break;
       }
       case 'own-page-change':
-        // A published page has no origin, so what its scripts send counts as cross-site.
-        if (!viewer.owner || (!uploader && req.headers['sec-fetch-site'] !== 'same-origin'))
-          return forbidden();
+        if (!viewer.owner || !ownPage) return forbidden();
         break;
-      case 'upload-change':
-        if (!uploader) return forbidden();
+      case 'manage-change':
+        if (!writes || !ownPage) return forbidden();
+        break;
+      case 'writer':
+        if (!writes) return missing(res);
         break;
       default:
         throw new Error(`no access rule: ${route.name}`);

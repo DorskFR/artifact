@@ -10,6 +10,7 @@ Public repository: no private hosts, tickets, names or artifact content in code,
 - Pages under `/a/` and `/v/` are untrusted HTML. They are served without an origin (nginx sets the header).
 
 - Who sees what is a security boundary. Every route in `app.ts` names its access and has a line in `access.test.ts`; hidden and missing answer alike.
+- A group writes only where the owner gave it a folder (`managers.json`), never because of a name. The store checks every change against the caller; a new way to change something needs the caller too.
 - Sharing is a security boundary. `shares.ts` decides what is approved; the public server trusts nothing on disk. Any change needs its negative test in `share.test.ts`, shown to fail without the change.
 
 Checks: `npm run check`. Setup, screenshots and release: `docs/development.md`.

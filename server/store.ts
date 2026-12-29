@@ -10,11 +10,12 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   symlink,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { isGroup } from './access.ts';
+import { isGroup, maySee, OWNER, type Viewer } from './access.ts';
 import type { Clock } from './clock.ts';
 import { ID_RE, inspect, SANDBOX, walk } from './index.ts';
 import { errorText, type Log } from './log.ts';
@@ -24,11 +25,19 @@ import type {
   ArtifactRef,
   ArtifactVersion,
   RelatedArtifact,
+  RemovedArtifact,
 } from './types.ts';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SLUG_MAX = 60;
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const MB = 1024 * 1024;
+/** What the groups together may never use up, and what one of them may have uploaded without publishing. */
+const KEEP_FREE = 1024 * MB;
+const STAGED_MAX = 200 * MB;
+/** Uploads of a group carry its name: `<group>.<id>`. A group never holds a dot. */
+const STAGING_RE = /^(?:([a-z0-9_-]{1,64})\.)?([0-9a-f]{32})$/;
 
 export class StoreError extends Error {
   readonly status: number;
@@ -64,7 +73,18 @@ export interface StoreConfig {
   now: Clock;
   log: Log;
   trashMs?: number;
+  /** Free bytes where the data is. */
+  free?: () => Promise<number>;
 }
+
+/** A folder somebody besides the owner may write to, and the group that lets them. */
+export interface Managed {
+  folder: string;
+  group: string;
+}
+
+/** Why an upload is not taken. `hidden` is answered like an address that does not exist. */
+export type Refusal = 'hidden' | 'full' | 'much';
 
 export function slugify(title: string): string {
   const words = title
@@ -150,11 +170,15 @@ export class Store {
   readonly #meta = new Map<string, ArtifactMeta>();
   readonly #slugs = new Map<string, string>();
   readonly #folders = new Map<string, string[]>();
+  readonly #managers = new Map<string, string[]>();
+  readonly #free: () => Promise<number>;
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(config: StoreConfig) {
     this.#c = config;
     this.#trash = config.trashMs ?? 30 * DAY;
+    this.#free =
+      config.free ?? (() => statfs(config.data).then((s) => Number(s.bavail) * Number(s.bsize)));
   }
 
   #dir(...parts: string[]) {
@@ -182,18 +206,23 @@ export class Store {
       if (ID_RE.test(id))
         this.#index(id, JSON.parse(await readFile(this.#dir('meta', name), 'utf8')));
     }
-    const folders = await readFile(this.#dir('folders.json'), 'utf8').catch((err) => {
-      if (err.code === 'ENOENT') return '{}';
-      throw err;
-    });
-    for (const [name, groups] of Object.entries(JSON.parse(folders)))
-      this.#folders.set(name, groupList(groups));
+    await this.#load('folders.json', this.#folders);
+    await this.#load('managers.json', this.#managers);
     for (const ent of await readdir(this.#dir('a'), { withFileTypes: true }))
       if (ent.isDirectory() && ID_RE.test(ent.name))
         await this.#adopt(ent.name).catch((err) =>
           this.#c.log('error', 'not adopted', { id: ent.name, error: errorText(err) }),
         );
     for (const [id, meta] of this.#meta) await this.#repair(id, meta);
+  }
+
+  async #load(file: string, into: Map<string, string[]>) {
+    const saved = await readFile(this.#dir(file), 'utf8').catch((err) => {
+      if (err.code === 'ENOENT') return '{}';
+      throw err;
+    });
+    for (const [name, groups] of Object.entries(JSON.parse(saved)))
+      into.set(name, groupList(groups));
   }
 
   async #repair(id: string, meta: ArtifactMeta) {
@@ -212,26 +241,88 @@ export class Store {
 
   /** Groups that see it besides the owner. Whatever is not known is the owner's alone. */
   seenBy(id: string): readonly string[] {
-    const meta = this.#meta.get(id);
+    return this.#audience(this.#meta.get(id));
+  }
+
+  #audience(meta: ArtifactMeta | undefined): readonly string[] {
     return meta?.visibleTo ?? this.#folders.get(meta?.project ?? '') ?? [];
+  }
+
+  /** The folders the groups of a viewer may write to. Reaches nobody without a setting by the owner. */
+  managedBy(viewer: Viewer): Managed[] {
+    return [...this.#managers].flatMap(([folder, groups]) => {
+      const group = groups.find((g) => viewer.groups.includes(g));
+      return group ? [{ folder, group }] : [];
+    });
+  }
+
+  /** A page the owner closed inside a managed folder is closed for changes too. */
+  #mayChange(by: Viewer, meta: ArtifactMeta): boolean {
+    return (
+      by.owner ||
+      (maySee(by, this.#audience(meta)) &&
+        this.managedBy(by).some((m) => m.folder === meta.project))
+    );
+  }
+
+  /** What a group may not say about a page, whatever the page is. */
+  #confined(by: Viewer, e: Edit): Edit {
+    if (by.owner) return e;
+    if (e.visibleTo !== undefined)
+      throw new StoreError(403, 'only the owner decides who sees a page');
+    const project = text(e.project, 'project', 80);
+    if (project && !this.managedBy(by).some((m) => m.folder === project))
+      throw new StoreError(403, 'you cannot write to this folder');
+    return { ...e, session: undefined };
+  }
+
+  /** Asked before a file is taken into `_staging/<name>/`. */
+  async refuses(by: Viewer, name: string, size: number): Promise<Refusal | undefined> {
+    const [, group, id] = STAGING_RE.exec(name) ?? [];
+    if (!id) return 'hidden';
+    if (!group) return by.owner ? undefined : 'hidden';
+    if (!this.managedBy(by).some((m) => m.group === group)) return 'hidden';
+    if (!(size >= 0) || (await this.#free()) - size < KEEP_FREE) return 'full';
+    let staged = size;
+    for (const dir of await readdir(this.#dir('_staging')))
+      if (dir.startsWith(`${group}.`))
+        for (const f of await walk(this.#dir('_staging', dir)).catch(() => [])) staged += f.size;
+    return staged > STAGED_MAX ? 'much' : undefined;
   }
 
   folders(): Record<string, string[]> {
     return Object.fromEntries(this.#folders);
   }
 
-  setFolder(name: string, visibleTo: unknown): Promise<{ visibleTo: string[] }> {
+  managers(): Record<string, string[]> {
+    return Object.fromEntries(this.#managers);
+  }
+
+  async setFolder(name: string, visibleTo: unknown): Promise<{ visibleTo: string[] }> {
+    return { visibleTo: await this.#setGroups('folders.json', this.#folders, name, visibleTo) };
+  }
+
+  async setManagers(name: string, managedBy: unknown): Promise<{ managedBy: string[] }> {
+    return { managedBy: await this.#setGroups('managers.json', this.#managers, name, managedBy) };
+  }
+
+  #setGroups(
+    file: string,
+    all: Map<string, string[]>,
+    name: string,
+    value: unknown,
+  ): Promise<string[]> {
     return this.#serial(async () => {
       const folder = text(name, 'folder', 80);
       if (!folder) throw new StoreError(400, 'invalid folder');
-      const groups = groupList(visibleTo);
-      const next = new Map(this.#folders).set(folder, groups);
-      const path = this.#dir('folders.json');
+      const groups = groupList(value);
+      const path = this.#dir(file);
+      const next = new Map(all).set(folder, groups);
       await writeFile(`${path}.tmp`, JSON.stringify(Object.fromEntries(next)));
       await rename(`${path}.tmp`, path);
-      this.#folders.set(folder, groups);
-      this.#c.log('info', 'folder visibility', { folder, visibleTo: groups });
-      return { visibleTo: groups };
+      all.set(folder, groups);
+      this.#c.log('info', 'folder groups', { file, folder, groups });
+      return groups;
     });
   }
 
@@ -276,7 +367,15 @@ export class Store {
     }
   }
 
-  #edited(id: string, meta: ArtifactMeta, e: Edit): ArtifactMeta {
+  /**
+   * Addresses are shared by everybody, so "already used" would tell a group about pages it does not see. Theirs start
+   * with the folder and two dashes, which no address of the owner can have.
+   */
+  #space(by: Viewer, project: string | undefined): string {
+    return by.owner ? '' : `${slugify(project ?? '') || 'folder'}--`;
+  }
+
+  #edited(id: string, meta: ArtifactMeta, e: Edit, by: Viewer): ArtifactMeta {
     const next = { ...meta };
     const title = text(e.title, 'title', 300);
     if (title) next.title = title;
@@ -287,15 +386,20 @@ export class Store {
     if (refs) next.refs = [...meta.refs.filter((r) => !refs.some((n) => n.url === r.url)), ...refs];
     const related = list(e.related, 'related artifacts', (x) => {
       const other = this.resolve(String(x));
-      if (!other || !this.#meta.has(other)) throw new StoreError(400, `unknown artifact: ${x}`);
+      if (!other || !this.#meta.has(other) || !maySee(by, this.seenBy(other)))
+        throw new StoreError(400, `unknown artifact: ${x}`);
       return other;
     });
     if (related) next.related = [...new Set([...meta.related, ...related])].filter((x) => x !== id);
     if (e.visibleTo === null) delete next.visibleTo;
     else if (e.visibleTo !== undefined) next.visibleTo = groupList(e.visibleTo);
-    const slug = text(e.slug, 'address', SLUG_MAX);
-    if (slug) {
-      if (!SLUG_RE.test(slug) || ID_RE.test(slug)) throw new StoreError(400, 'invalid address');
+    const asked = text(e.slug, 'address', 2 * SLUG_MAX);
+    if (asked && asked !== meta.slug) {
+      const space = this.#space(by, next.project);
+      const own = asked.startsWith(space) ? asked.slice(space.length) : asked;
+      if (own.length > SLUG_MAX || !SLUG_RE.test(own) || ID_RE.test(own))
+        throw new StoreError(400, 'invalid address');
+      const slug = space + own;
       const owner = this.#slugs.get(slug);
       if (owner && owner !== id) throw new StoreError(409, 'address already used');
       next.slug = slug;
@@ -369,43 +473,61 @@ export class Store {
   /** Drops uploads never published and removed artifacts past their time. */
   sweep(): Promise<void> {
     return this.#serial(async () => {
-      await this.#expire('.trash', this.#trash);
-      await this.#expire('_staging', DAY);
+      await this.#expire('.trash', () => this.#trash);
+      // What a group left behind counts against its limit, so it goes sooner.
+      await this.#expire('_staging', (name) => (name.includes('.') ? HOUR : DAY));
     });
   }
 
-  async #expire(dir: string, ageMs: number) {
+  async #expire(dir: string, ageMs: (name: string) => number) {
     for (const name of await readdir(this.#dir(dir))) {
       const path = this.#dir(dir, name);
       const st = await stat(path).catch(() => undefined);
-      if (st && this.#c.now() - st.mtimeMs > ageMs)
+      if (st && this.#c.now() - st.mtimeMs > ageMs(name))
         await rm(path, { recursive: true, force: true });
     }
   }
 
-  #target(p: Publish): { id: string; fresh: boolean } {
-    if (p.to !== undefined) {
-      const id = this.resolve(String(p.to));
-      if (!id || !this.#meta.has(id)) throw new StoreError(404, 'no such artifact');
-      return { id, fresh: false };
-    }
+  #target(p: Publish, by: Viewer): { id: string; fresh: boolean } {
+    // A new id is made here for a group: a wish that fails would tell that the id is taken.
+    const to = p.to ?? (by.owner ? undefined : p.id);
+    if (to !== undefined) return { id: this.#known(String(to), by).id, fresh: false };
+    if (!by.owner) return { id: randomBytes(16).toString('hex'), fresh: true };
     const id = p.id ?? p.staging;
     if (typeof id !== 'string' || !ID_RE.test(id)) throw new StoreError(400, 'invalid id');
     return { id, fresh: !this.#meta.has(id) };
   }
 
   /** Builds the whole version aside, then shows it by replacing one link. */
-  publish(p: Publish): Promise<{ id: string; slug: string; version: number }> {
+  publish(
+    asked: Publish,
+    by: Viewer = OWNER,
+  ): Promise<{ id: string; slug: string; version: number }> {
     return this.#serial(async () => {
-      if (typeof p.staging !== 'string' || !ID_RE.test(p.staging))
+      const p: Publish = { ...asked, ...this.#confined(by, asked) };
+      const [, group] = STAGING_RE.exec(String(p.staging)) ?? [];
+      if (
+        by.owner
+          ? !ID_RE.test(String(p.staging))
+          : !this.managedBy(by).some((m) => m.group === group)
+      )
         throw new StoreError(400, 'invalid staging id');
       const wanted = manifest(p.files);
       const note = text(p.note, 'note', 300);
-      const { id, fresh } = this.#target(p);
+      const { id, fresh } = this.#target(p, by);
       if (fresh && (await exists(this.#dir('.trash', id))))
         throw new StoreError(409, 'this artifact was removed: restore it first');
       const old = this.#meta.get(id) ?? this.#blank('');
-      this.#edited(id, old, p);
+      if (fresh && !by.owner) {
+        const own = this.managedBy(by);
+        if (!p.project && own.length !== 1) throw new StoreError(400, 'say which folder');
+        const project = p.project ?? own[0]?.folder;
+        p.project = project;
+        // Closed to its own uploaders, the page would be gone for them the moment it is there.
+        if (!maySee(by, this.#folders.get(project ?? '') ?? []))
+          p.visibleTo = own.filter((m) => m.folder === project).map((m) => m.group);
+      }
+      this.#edited(id, old, p, by);
 
       const staged = this.#dir('_staging', p.staging);
       const present = new Set((await walk(staged).catch(() => [])).map((f) => f.path));
@@ -431,14 +553,15 @@ export class Store {
         if (!same) {
           const n = (last?.n ?? 0) + 1;
           const { version, title } = await this.#version(id, n, tmp, this.#c.now(), note);
-          const slug =
-            old.slug || this.#freeSlug(slugify(p.title ?? (title === id ? '' : title)), id);
+          const name = slugify(p.title ?? (title === id ? '' : title));
+          const space = this.#space(by, p.project);
+          const slug = old.slug || this.#freeSlug(space ? space + (name || 'page') : name, id);
           const next = { ...old, slug, pageTitle: title, versions: [...old.versions, version] };
           await writeFile(join(tmp, SANDBOX), '');
           await this.#place(tmp, id, n);
-          await this.#save(id, this.#edited(id, next, p));
+          await this.#save(id, this.#edited(id, next, p, by));
           await this.#switch(id, n);
-        } else await this.#save(id, this.#edited(id, old, p));
+        } else await this.#save(id, this.#edited(id, old, p, by));
       } finally {
         await rm(tmp, { recursive: true, force: true });
       }
@@ -448,10 +571,10 @@ export class Store {
     });
   }
 
-  edit(key: string, e: Edit): Promise<{ id: string; slug: string }> {
+  edit(key: string, e: Edit, by: Viewer = OWNER): Promise<{ id: string; slug: string }> {
     return this.#serial(async () => {
-      const { id, meta } = this.#known(key);
-      const next = this.#edited(id, meta, e);
+      const { id, meta } = this.#known(key, by);
+      const next = this.#edited(id, meta, this.#confined(by, e), by);
       await this.#save(id, next);
       return { id, slug: next.slug };
     });
@@ -468,16 +591,17 @@ export class Store {
     });
   }
 
-  #known(key: string): { id: string; meta: ArtifactMeta } {
+  /** What the caller may not change answers like nothing there. */
+  #known(key: string, by: Viewer = OWNER): { id: string; meta: ArtifactMeta } {
     const id = this.resolve(key);
     const meta = id && this.#meta.get(id);
-    if (!id || !meta) throw new StoreError(404, 'no such artifact');
+    if (!id || !meta || !this.#mayChange(by, meta)) throw new StoreError(404, 'no such artifact');
     return { id, meta };
   }
 
-  remove(key: string): Promise<{ id: string; slug: string }> {
+  remove(key: string, by: Viewer = OWNER): Promise<{ id: string; slug: string }> {
     return this.#serial(async () => {
-      const { id, meta } = this.#known(key);
+      const { id, meta } = this.#known(key, by);
       const bin = this.#dir('.trash', id);
       await mkdir(bin, { recursive: true });
       await rm(this.#dir('a', id), { force: true });
@@ -490,12 +614,34 @@ export class Store {
     });
   }
 
-  restore(id: string): Promise<{ id: string; slug: string }> {
+  async #binned(id: string): Promise<ArtifactMeta | undefined> {
+    const saved = await readFile(this.#dir('.trash', id, 'meta.json'), 'utf8').catch(() => '');
+    return saved ? JSON.parse(saved) : undefined;
+  }
+
+  /** The removed artifacts the viewer may bring back, last one first. */
+  async removed(by: Viewer): Promise<RemovedArtifact[]> {
+    const out: RemovedArtifact[] = [];
+    for (const id of await readdir(this.#dir('.trash'))) {
+      const meta = await this.#binned(id);
+      const st = await stat(this.#dir('.trash', id)).catch(() => undefined);
+      if (meta && st && this.#mayChange(by, meta))
+        out.push({
+          id,
+          title: meta.title ?? meta.pageTitle,
+          project: meta.project,
+          removed: Math.floor(st.mtimeMs),
+          until: Math.floor(st.mtimeMs) + this.#trash,
+        });
+    }
+    return out.sort((a, b) => b.removed - a.removed);
+  }
+
+  restore(id: string, by: Viewer = OWNER): Promise<{ id: string; slug: string }> {
     return this.#serial(async () => {
       const bin = this.#dir('.trash', id);
-      if (!ID_RE.test(id) || !(await exists(join(bin, 'meta.json'))))
-        throw new StoreError(404, 'not in the trash');
-      const meta: ArtifactMeta = JSON.parse(await readFile(join(bin, 'meta.json'), 'utf8'));
+      const meta = ID_RE.test(id) ? await this.#binned(id) : undefined;
+      if (!meta || !this.#mayChange(by, meta)) throw new StoreError(404, 'not in the trash');
       const slug = this.#freeSlug(meta.slug, id);
       await rename(join(bin, 'v'), this.#dir('v', id));
       await this.#save(id, { ...meta, slug });

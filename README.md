@@ -13,7 +13,7 @@ Browser for a static artifact store: thumbnails, readable addresses, version his
   <img alt="artifact grid with page, markdown, image and log thumbnails grouped by day" src="docs/assets/hero-light.png" width="900">
 </picture>
 
-Runs as a sidecar next to the nginx that stores artifacts under `/a/<id>/`. nginx keeps uploads and file serving and proxies `/`, `/p/`, `/version`, `/_ui/` and `/_api/` here.
+Runs as a sidecar next to the nginx that stores artifacts under `/a/<id>/`. nginx keeps uploads and file serving and proxies `/`, `/p/`, `/upload`, `/version`, `/_ui/` and `/_api/` here.
 
 ```mermaid
 flowchart LR
@@ -55,14 +55,36 @@ Open http://localhost:8081.
 | `POST /_api/artifacts/:key/move`       | `{"project":"…"}` puts it into another folder                                                |
 | `POST /_api/artifacts/:key/visibility` | `{"visibleTo":["team"]}`, `[]` for the owner alone, `null` to follow the folder              |
 | `POST /_api/folders/:name/visibility`  | `{"visibleTo":["team"]}` for everything in it that has no setting of its own                 |
+| `POST /_api/folders/:name/managers`    | `{"managedBy":["team"]}`: these groups upload and change things there                        |
 | `POST /_api/artifacts/:key/remove`     | remove, undoable for 30 days                                                                 |
 | `POST /_api/artifacts/:id/restore`     | bring back a removed artifact                                                                |
+| `GET /upload`                          | the upload page, for whoever may upload                                                      |
+| `GET /_api/removed`                    | removed artifacts the caller may bring back                                                  |
 | `GET /version`                         | `{"version":"x.y.z"}`                                                                        |
 | `GET /healthz`                         | `{"ok":true}`                                                                                |
 
-`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client. `star`, `move` and the two `visibility` calls also work without it, for the owner and from the app's own pages.
+`:key` is an id or a readable name. POST needs `X-Artifact-Writer: 1`, which the proxy must set itself after authenticating the uploader, and never pass through from a client, or it has to come from the app's own pages (`Sec-Fetch-Site: same-origin`): from the owner, or for `publish`, `edit`, `remove` and `restore` from a group that manages the folder.
 
 A folder in the sidebar is a `project`. Give every upload one.
+
+## Uploading
+
+Open the app, press Upload at the end of the sidebar, choose or drop a file or a folder. The page has a short guide and the list of removed artifacts, each with "Bring back". Rename, New version and Remove are in an artifact's details.
+
+The owner uploads anywhere. The menu next to a folder's name lets a group upload there too. Its members then publish, replace, rename, remove and bring back in that folder; they see and change nothing outside, and can't say who sees a page. Being in a group of the same name as a folder gives nothing.
+
+- Addresses of a group's artifacts start with the folder, `/p/team--plan`, so a taken address tells nothing about hidden ones.
+- A group may have 200 MB uploaded and not yet published, for an hour, and never fills the last GB of the volume.
+
+Files go to `PUT /_staging/<id>/<path>` for the owner and `/_staging/<group>.<id>/<path>` for a group. The proxy asks before it takes one:
+
+```nginx
+location ~ "^/_staging/(?<staging>[a-z0-9_-]+\.[0-9a-f]{32})/." {
+    auth_request /_may-upload;        # proxies to /_may-upload/$staging with the size in X-Upload-Size
+    auth_request_set $refused $upstream_http_x_refused;   # hidden, full or much
+    dav_methods PUT;
+}
+```
 
 ## Who sees what
 
@@ -86,7 +108,7 @@ location ~ "^/a/(?<artifact>[0-9a-f]{32})/" {
 - `/_visible` answers with `X-Artifact-Shared: 1` for an artifact others see. Serve those with `no-cache`, or a browser keeps them after the right is gone.
 - `/_rights` answers 204. Versions before 0.11.0 know neither address and show everything, so asking there first keeps an old image from doing that.
 - Send every page with a `sandbox` policy without `allow-same-origin`. Otherwise its scripts act in the name of whoever opens it.
-- The renderer has no groups. Give it an address of its own, `ARTIFACT_ORIGIN`, that only this server reaches.
+- The renderer has no groups. Give it an address of its own, `ARTIFACT_ORIGIN`, that only this server reaches, and let that address ask `/_drawing/<id>` first (204 or 403): it is yes only while the page is being drawn, so one page can't read another there.
 
 ## Versions
 
@@ -95,7 +117,8 @@ v/<id>/<n>/    complete versions, never changed; unchanged files are hard links
 a/<id>         link to the latest version
 meta/<id>.json name, origins, version list, who sees it
 folders.json   who sees the artifacts of a folder
-_staging/<id>/ uploads waiting for publish, dropped after a day
+managers.json  which groups upload to a folder
+_staging/<id>/ uploads waiting for publish, dropped after a day (a group's after an hour)
 .trash/<id>/   removed artifacts, dropped after 30 days
 ```
 
