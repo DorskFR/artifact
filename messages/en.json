@@ -156,16 +156,17 @@
   "tool_needs_group": "You need Python 3.9 or newer, this tool, and a certificate on the machine. The tool uses one it finds. If it finds none, the owner of this site makes you a file for “artifact login”.",
   "tool_download": "Download the tool ({version})",
   "tool_install": "Put it where commands are found",
-  "tool_login": "Only if it finds no certificate: a .p12 file, or the .crt and the .key",
+  "tool_login": "No certificate found? Log in",
   "tool_put": "Upload a page",
   "tool_put_folder": "Upload a folder",
-  "tool_raw": "A log or other raw output, without the rules for pages",
+  "tool_raw": "Raw output, such as a log",
   "tool_to": "A new version of a page",
   "tool_slug": "Choose the address",
   "tool_project": "Into a folder",
   "tool_visible": "Let a group see it",
-  "tool_new": "Start a page from the kit (report or decision)",
+  "tool_new": "Start a page from the kit",
   "tool_check": "Check a page before uploading",
   "tool_rm": "Remove",
-  "tool_restore": "List what was removed; artifact restore ID brings it back"
+  "tool_restore": "What was removed",
+  "tool_back": "Bring one back"
 }

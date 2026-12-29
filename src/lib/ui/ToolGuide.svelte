@@ -20,6 +20,7 @@
     [m.tool_check(), 'artifact check page.html'],
     [m.tool_rm(), `artifact rm ${location.origin}/p/my-page`],
     [m.tool_restore(), 'artifact removed'],
+    [m.tool_back(), 'artifact restore ID'],
   ]);
 </script>
 
