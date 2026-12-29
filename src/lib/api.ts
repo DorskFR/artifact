@@ -1,3 +1,4 @@
+import type { Guide } from '../../server/guide.ts';
 import type { RemovedArtifact } from '../../server/types.ts';
 import type { ArtifactDetail, ArtifactSummary } from './view.ts';
 
@@ -46,6 +47,7 @@ export const removeArtifact = (id: string) =>
   post<{ id: string }>(`/_api/artifacts/${id}/remove`, {});
 export const restoreArtifact = (id: string) =>
   post<{ slug: string }>(`/_api/artifacts/${id}/restore`, {});
+export const getGuide = () => get<Guide>('/_api/guide');
 export const listRemoved = () => get<RemovedArtifact[]>('/_api/removed');
 export const setManagers = (folder: string, managedBy: string[]) =>
   post<{ managedBy: string[] }>(`/_api/folders/${encodeURIComponent(folder)}/managers`, {

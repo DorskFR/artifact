@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { type AccessConfig, maySee, type Viewer, viewerOf } from './access.ts';
 import type { Drawing } from './drawing.ts';
 import { type Fit, fitPage } from './fit.ts';
+import { guideParts, guideText, type Reader } from './guide.ts';
 import { describe, readArtifact } from './index.ts';
 import { type Edit, type Publish, type Store, StoreError } from './store.ts';
 import type { ArtifactSummary } from './types.ts';
@@ -16,6 +17,8 @@ export interface AppDeps {
   hmmEndpoint: string;
   /** The upload tool offered for download; empty for none. */
   tool: string;
+  /** For the guide: the site's address, and where its users have their certificate. */
+  guide: Pick<Reader, 'site' | 'cert' | 'key'>;
   shareAdmin: string;
   access: AccessConfig;
   /** Offered in the menus. */
@@ -219,6 +222,20 @@ export function createRoutes(deps: AppDeps): Route[] {
       path: /^\/_api\/removed$/,
       access: 'writer',
       run: async ({ res, viewer }) => json(res, 200, await store.removed(viewer)),
+    },
+    {
+      name: 'guide',
+      method: 'GET',
+      path: /^\/_api\/guide$/,
+      access: 'writer',
+      run: ({ req, res, viewer }) => {
+        const own = viewer.owner ? undefined : store.managedBy(viewer)[0];
+        const reader = { ...deps.guide, group: own?.group ?? '', folder: own?.folder ?? '' };
+        if (req.headers.accept === 'application/json') return json(res, 200, guideParts(reader));
+        const type = 'text/plain; charset=utf-8';
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+        res.end(guideText(reader));
+      },
     },
     {
       name: 'tool',

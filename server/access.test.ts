@@ -88,6 +88,7 @@ const EXPECTED: Record<string, { access: string; path: (key: string) => string }
   fit: { access: 'page', path: (k) => `/_api/artifacts/${k}/fit` },
   'fit-page': { access: 'page', path: (k) => `/_api/fit-page/${k}` },
   'upload-page': { access: 'writer', path: () => '/upload' },
+  guide: { access: 'writer', path: () => '/_api/guide' },
   tool: { access: 'writer', path: () => '/_api/tool' },
   removed: { access: 'writer', path: () => '/_api/removed' },
   staging: { access: 'public', path: () => `/_may-upload/work.${NOWHERE}` },
@@ -161,6 +162,7 @@ beforeAll(async () => {
     shareAdmin: 'https://approve.example',
     artifacts: () => listArtifacts(join(dir, 'a'), (x) => store.meta(x)),
     tool: join(dir, 'tool'),
+    guide: { site: 'https://pages.example', cert: 'c.crt', key: 'c.key' },
     thumb: async () => join(dir, 'thumb.webp'),
     drawing: new Drawing(),
   };
@@ -291,7 +293,7 @@ const ownPage = { 'sec-fetch-site': 'same-origin' };
 
 describe('pages for whoever may upload', () => {
   it.each(Object.entries(VIEWERS))('%s', async (_, { headers, changes: own = [] }) => {
-    for (const path of ['/upload', '/_api/removed', '/_api/tool']) {
+    for (const path of ['/upload', '/_api/removed', '/_api/tool', '/_api/guide']) {
       const seen = await get(path, headers);
       if (own.length) expect(seen.status).toBe(200);
       else expect(seen).toEqual(await get(`${path}x`, headers));
@@ -452,6 +454,30 @@ describe('a group with a folder of its own', () => {
     const again = new Store({ data: dir, now: () => Date.now(), log: () => undefined });
     await again.open();
     expect(again.managers()).toEqual({ work: ['work'] });
+  });
+});
+
+describe('the guide', () => {
+  const read = async (groups: string) =>
+    (await get('/_api/guide', { 'x-artifact-groups': groups })).body;
+
+  it('names the group of its reader and no other folder', async () => {
+    await store.setManagers('work', ['crew', 'work']);
+    for (const group of ['work', 'crew']) {
+      const text = await read(`attic,${group}`);
+      expect(text).toContain(`id=${group}.$(openssl`);
+      expect(text).toContain('folder "work"');
+      expect(text).not.toMatch(/plans|attic|--visible-to|--project/);
+    }
+    expect(await read('crew')).not.toContain('work.$(');
+    await store.setManagers('work', ['work']);
+  });
+
+  it('shows the owner the plain staging area and the folders option', async () => {
+    const text = await read('admin');
+    expect(text).toContain('id=$(openssl');
+    expect(text).toContain('--visible-to');
+    expect(text).toContain('https://pages.example/_api/tool');
   });
 });
 

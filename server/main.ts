@@ -47,6 +47,11 @@ const handle = createHandler({
   version,
   hmmEndpoint: env.ARTIFACT_HMM_ENDPOINT ?? '',
   tool: env.ARTIFACT_TOOL ?? '',
+  guide: {
+    site: (env.ARTIFACT_URL || `http://${HOST}:${PORT}`).replace(/\/$/, ''),
+    cert: env.ARTIFACT_TOOL_CERT || 'client.crt',
+    key: env.ARTIFACT_TOOL_KEY || 'client.key',
+  },
   shareAdmin: env.SHARE_ADMIN_URL ?? '',
   artifacts: () => listing.get(),
   store,
