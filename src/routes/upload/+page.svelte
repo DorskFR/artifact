@@ -4,6 +4,7 @@
   import { library } from '#lib/library.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import Frame from '#lib/ui/Frame.svelte';
+  import ToolGuide from '#lib/ui/ToolGuide.svelte';
   import RemovedList from '#lib/ui/RemovedList.svelte';
   import UploadForm from '#lib/ui/UploadForm.svelte';
   import { folderUrl } from '#lib/view.ts';
@@ -44,6 +45,7 @@
             </Prose>
           </section>
           <RemovedList />
+          {#if library.tool}<ToolGuide version={library.tool.version} />{/if}
         {/if}
       </div>
     {/if}

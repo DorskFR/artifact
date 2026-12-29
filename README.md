@@ -59,6 +59,7 @@ Open http://localhost:8081.
 | `POST /_api/artifacts/:key/remove`     | remove, undoable for 30 days                                                                 |
 | `POST /_api/artifacts/:id/restore`     | bring back a removed artifact                                                                |
 | `GET /upload`                          | the upload page, for whoever may upload                                                      |
+| `GET /_api/tool`                       | the upload tool of this deployment, for whoever may upload                                   |
 | `GET /_api/removed`                    | removed artifacts the caller may bring back                                                  |
 | `GET /version`                         | `{"version":"x.y.z"}`                                                                        |
 | `GET /healthz`                         | `{"ok":true}`                                                                                |
@@ -174,6 +175,7 @@ flowchart LR
 | `ARTIFACT_OWNER_GROUP`   | `admin`                 | Group of the owner                                     |
 | `ARTIFACT_GROUPS`        | empty                   | Groups offered in the menus, `team,family`             |
 | `ARTIFACT_GROUPS_HEADER` | `x-artifact-groups`     | Header with the caller's groups                        |
+| `ARTIFACT_TOOL`          | empty                   | Path of an upload tool to offer on the upload page     |
 | `ARTIFACT_OPEN`          | empty                   | `1`: no groups, everybody is the owner                 |
 | `HOST` / `PORT`          | `127.0.0.1` / `8081`    | Listen address (image: `0.0.0.0`)                      |
 

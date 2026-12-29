@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { type AccessConfig, maySee, type Viewer, viewerOf } from './access.ts';
@@ -14,6 +14,8 @@ export interface AppDeps {
   dist: string;
   version: string;
   hmmEndpoint: string;
+  /** The upload tool offered for download; empty for none. */
+  tool: string;
   shareAdmin: string;
   access: AccessConfig;
   /** Offered in the menus. */
@@ -126,7 +128,8 @@ const decoded = (part: string) => {
 };
 
 export function createRoutes(deps: AppDeps): Route[] {
-  const { root, dist, version, hmmEndpoint, shareAdmin, artifacts, thumb, store, measure } = deps;
+  const { root, dist, version, hmmEndpoint, tool, shareAdmin, artifacts, thumb, store, measure } =
+    deps;
 
   const missing = (res: ServerResponse) => json(res, 404, { error: 'not found' });
   const shell = async ({ res }: Call) => {
@@ -135,6 +138,12 @@ export function createRoutes(deps: AppDeps): Route[] {
   /** Rights are the owner's business. */
   const rights = (id: string, viewer: Viewer) =>
     viewer.owner ? { visibleTo: store.meta(id)?.visibleTo, seenBy: store.seenBy(id) } : {};
+
+  /** Read each time: a new one is there without a restart. */
+  const toolInfo = async () => {
+    const text = tool && (await readFile(tool, 'utf8').catch(() => ''));
+    return text ? { tool: { version: /^VERSION = "([^"]+)"$/m.exec(text)?.[1] ?? '' } } : {};
+  };
 
   const change = (
     name: string,
@@ -185,7 +194,7 @@ export function createRoutes(deps: AppDeps): Route[] {
       method: 'GET',
       path: /^\/_api\/meta$/,
       access: 'filtered',
-      run: ({ res, viewer }) =>
+      run: async ({ res, viewer }) =>
         json(res, 200, {
           version,
           hmmEndpoint,
@@ -196,9 +205,10 @@ export function createRoutes(deps: AppDeps): Route[] {
                 groups: deps.groups,
                 folders: store.folders(),
                 managers: store.managers(),
+                ...(await toolInfo()),
               }
             : store.managedBy(viewer).length
-              ? { manages: store.managedBy(viewer) }
+              ? { manages: store.managedBy(viewer), ...(await toolInfo()) }
               : {}),
         }),
     },
@@ -209,6 +219,24 @@ export function createRoutes(deps: AppDeps): Route[] {
       path: /^\/_api\/removed$/,
       access: 'writer',
       run: async ({ res, viewer }) => json(res, 200, await store.removed(viewer)),
+    },
+    {
+      name: 'tool',
+      method: 'GET',
+      path: /^\/_api\/tool$/,
+      access: 'writer',
+      run: async ({ res }) => {
+        const body = tool && (await readFile(tool).catch(() => undefined));
+        if (!body) return missing(res);
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="artifact"',
+          'content-length': body.length,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        res.end(body);
+      },
     },
     {
       // Asked by nginx before it takes a file; not reachable from outside.

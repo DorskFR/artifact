@@ -20,6 +20,7 @@ class Library {
   folders = $state.raw<Record<string, readonly string[]>>({});
   managers = $state.raw<Record<string, readonly string[]>>({});
   manages = $state.raw<readonly { folder: string; group: string }[]>([]);
+  tool = $state.raw<{ version: string }>();
   canUpload = $derived(this.owner || this.manages.length > 0);
   /** The entry before this one in the browser's history is the list. */
   fromList = $state(false);
@@ -39,6 +40,7 @@ class Library {
         this.managers = meta.managers ?? {};
       }
       this.manages = meta.manages ?? [];
+      this.tool = meta.tool;
       this.now = Date.now();
       this.error = undefined;
     } catch (e) {

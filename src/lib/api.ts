@@ -7,6 +7,8 @@ export interface Meta {
   /** May change things. The rest is told to the owner only. */
   owner: boolean;
   shareAdmin?: string;
+  /** The upload tool to download, for whoever may upload. */
+  tool?: { version: string };
   /** Offered in the menus. */
   groups?: string[];
   /** Folders seen by others than the owner. */

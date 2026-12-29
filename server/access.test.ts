@@ -88,6 +88,7 @@ const EXPECTED: Record<string, { access: string; path: (key: string) => string }
   fit: { access: 'page', path: (k) => `/_api/artifacts/${k}/fit` },
   'fit-page': { access: 'page', path: (k) => `/_api/fit-page/${k}` },
   'upload-page': { access: 'writer', path: () => '/upload' },
+  tool: { access: 'writer', path: () => '/_api/tool' },
   removed: { access: 'writer', path: () => '/_api/removed' },
   staging: { access: 'public', path: () => `/_may-upload/work.${NOWHERE}` },
   drawing: { access: 'public', path: (k) => `/_drawing/${k}` },
@@ -131,6 +132,7 @@ beforeAll(async () => {
   await writeFile(join(dir, 'dist', 'index.html'), '<!doctype html>');
   await writeFile(join(dir, 'dist', '_ui', 'app.js'), '');
   await writeFile(join(dir, 'thumb.webp'), 'thumb');
+  await writeFile(join(dir, 'tool'), '#!/bin/sh\nVERSION = "7"\n');
   store = new Store({ data: dir, now: () => Date.now(), log: () => undefined });
   await store.open();
   await store.setFolder('work', ['work']);
@@ -158,6 +160,7 @@ beforeAll(async () => {
     hmmEndpoint: '',
     shareAdmin: 'https://approve.example',
     artifacts: () => listArtifacts(join(dir, 'a'), (x) => store.meta(x)),
+    tool: join(dir, 'tool'),
     thumb: async () => join(dir, 'thumb.webp'),
     drawing: new Drawing(),
   };
@@ -237,7 +240,7 @@ for (const [who, { headers, sees, changes: own = [] }] of Object.entries(VIEWERS
       expect(meta.owner).toBe(owner);
       if (!owner)
         expect(Object.keys(meta).sort()).toEqual(
-          ['hmmEndpoint', 'owner', 'version', ...(own.length ? ['manages'] : [])].sort(),
+          ['hmmEndpoint', 'owner', 'version', ...(own.length ? ['manages', 'tool'] : [])].sort(),
         );
     });
 
@@ -288,12 +291,13 @@ const ownPage = { 'sec-fetch-site': 'same-origin' };
 
 describe('pages for whoever may upload', () => {
   it.each(Object.entries(VIEWERS))('%s', async (_, { headers, changes: own = [] }) => {
-    for (const path of ['/upload', '/_api/removed']) {
+    for (const path of ['/upload', '/_api/removed', '/_api/tool']) {
       const seen = await get(path, headers);
       if (own.length) expect(seen.status).toBe(200);
       else expect(seen).toEqual(await get(`${path}x`, headers));
     }
     if (own.length) {
+      expect(JSON.parse((await get('/_api/meta', headers)).body).tool).toEqual({ version: '7' });
       const list = JSON.parse((await get('/_api/removed', headers)).body);
       const there = list.map((a: { id: string }) => a.id).sort();
       expect(there).toEqual([GONE, BIN].filter((x) => own.includes(x)).sort());

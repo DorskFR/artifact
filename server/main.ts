@@ -46,6 +46,7 @@ const handle = createHandler({
   dist: resolve(env.ARTIFACT_DIST ?? 'dist'),
   version,
   hmmEndpoint: env.ARTIFACT_HMM_ENDPOINT ?? '',
+  tool: env.ARTIFACT_TOOL ?? '',
   shareAdmin: env.SHARE_ADMIN_URL ?? '',
   artifacts: () => listing.get(),
   store,

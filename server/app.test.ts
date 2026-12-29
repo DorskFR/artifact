@@ -34,6 +34,7 @@ beforeEach(async () => {
     hmmEndpoint: 'https://feedback.example',
     shareAdmin: 'https://approve.example',
     artifacts: async () => [],
+    tool: '',
     thumb: async () => undefined,
     drawing: new Drawing(),
   });
@@ -63,6 +64,10 @@ describe('createHandler', () => {
       folders: {},
       managers: {},
     });
+  });
+
+  it('offers no tool when there is none', async () => {
+    expect((await fetch(`${base}/_api/tool`)).status).toBe(404);
   });
 
   it('serves the shell and assets with the right caching', async () => {
