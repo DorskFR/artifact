@@ -1,4 +1,12 @@
-import { getMeta, listArtifacts, setFolder, setFolderVisible, setStar, setVisible } from './api.ts';
+import {
+  getMeta,
+  listArtifacts,
+  setFolder,
+  setFolderVisible,
+  setManagers,
+  setStar,
+  setVisible,
+} from './api.ts';
 import type { ArtifactSummary } from './view.ts';
 
 /** Outlives the pages, so going back shows the list at once and at the same place. */
@@ -10,6 +18,10 @@ class Library {
   owner = $state(false);
   groups = $state.raw<readonly string[]>([]);
   folders = $state.raw<Record<string, readonly string[]>>({});
+  managers = $state.raw<Record<string, readonly string[]>>({});
+  manages = $state.raw<readonly { folder: string; group: string }[]>([]);
+  tool = $state.raw<{ version: string }>();
+  canUpload = $derived(this.owner || this.manages.length > 0);
   /** The entry before this one in the browser's history is the list. */
   fromList = $state(false);
   /** How many cards of which list are drawn; going back needs the same height again. */
@@ -25,7 +37,10 @@ class Library {
       if (!this.#writing) {
         this.items = items;
         this.folders = meta.folders ?? {};
+        this.managers = meta.managers ?? {};
       }
+      this.manages = meta.manages ?? [];
+      this.tool = meta.tool;
       this.now = Date.now();
       this.error = undefined;
     } catch (e) {
@@ -69,6 +84,11 @@ class Library {
     return this.#change(id, { project }, () => setFolder(id, project));
   }
 
+  /** The server decides; this only leaves out what it would refuse. */
+  mayChange(a: Pick<ArtifactSummary, 'project'>) {
+    return this.owner || this.manages.some((x) => x.folder === a.project);
+  }
+
   open(id: string, visibleTo: string[] | null, seenBy: readonly string[]) {
     return this.#change(id, { visibleTo: visibleTo ?? undefined, seenBy }, () =>
       setVisible(id, visibleTo),
@@ -87,6 +107,24 @@ class Library {
       this.#writing--;
     }
     await this.refresh();
+  }
+
+  /** Who changes a folder also has to see it. */
+  async giveFolder(folder: string, managedBy: string[]) {
+    const before = this.managers;
+    const seen = this.folders[folder] ?? [];
+    this.#writing++;
+    this.managers = { ...before, [folder]: managedBy };
+    try {
+      await this.#inTurn(() => setManagers(folder, managedBy));
+    } catch {
+      this.managers = before;
+      return;
+    } finally {
+      this.#writing--;
+    }
+    const blind = managedBy.filter((g) => !seen.includes(g));
+    if (blind.length) await this.openFolder(folder, [...seen, ...blind]);
   }
 
   watch() {

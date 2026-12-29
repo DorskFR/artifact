@@ -36,5 +36,7 @@ export function viewerOf(headers: IncomingHttpHeaders, c: AccessConfig, uploader
   return { owner, groups };
 }
 
+export const OWNER: Viewer = { owner: true, groups: [] };
+
 export const maySee = (viewer: Viewer, visibleTo: readonly string[]): boolean =>
   viewer.owner || visibleTo.some((g) => viewer.groups.includes(g));

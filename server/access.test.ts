@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { accessConfig } from './access.ts';
 import { type AppDeps, createHandler, createRoutes } from './app.ts';
+import { Drawing } from './drawing.ts';
 import { listArtifacts } from './index.ts';
 import { sha } from './store.test-util.ts';
 import { Store } from './store.ts';
@@ -17,8 +18,12 @@ const CLOSED = id('3');
 const KIN = id('4');
 const LOOSE = id('5');
 const GONE = id('6');
+const BIN = id('7');
+const LAB = id('8');
+/** Lies in a folder of the owner, who shows it to `work`: seen, never changed. */
+const SHOWN = id('d');
 const NOWHERE = id('f');
-const PAGES = [SECRET, WORK, CLOSED, KIN, LOOSE];
+const PAGES = [SECRET, WORK, CLOSED, KIN, LOOSE, LAB, SHOWN];
 const slugOf: Record<string, string> = {
   [SECRET]: 'secret-plan',
   [WORK]: 'work-plan',
@@ -26,13 +31,33 @@ const slugOf: Record<string, string> = {
   [KIN]: 'kin-plan',
   [LOOSE]: 'loose-plan',
   [GONE]: 'gone-plan',
+  [BIN]: 'binned-plan',
+  [LAB]: 'attic-notes',
+  [SHOWN]: 'shown-plan',
   [NOWHERE]: 'no-such-plan',
 };
 
-const VIEWERS: Record<string, { headers: Record<string, string>; sees: string[] }> = {
-  uploader: { headers: { 'x-artifact-writer': '1' }, sees: PAGES },
-  admin: { headers: { 'x-artifact-groups': 'admin,everyone' }, sees: PAGES },
-  work: { headers: { 'x-artifact-groups': 'lab, work' }, sees: [WORK] },
+interface Who {
+  headers: Record<string, string>;
+  sees: string[];
+  /** Pages it may change, of the ones there and of the removed ones. */
+  changes?: string[];
+}
+
+// `attic` is a group and a folder of the same name that nobody gave it: names alone must never open or lend a folder.
+const VIEWERS: Record<string, Who> = {
+  uploader: { headers: { 'x-artifact-writer': '1' }, sees: PAGES, changes: [...PAGES, GONE, BIN] },
+  admin: {
+    headers: { 'x-artifact-groups': 'admin,everyone' },
+    sees: PAGES,
+    changes: [...PAGES, GONE, BIN],
+  },
+  work: {
+    headers: { 'x-artifact-groups': 'attic, work' },
+    sees: [WORK, SHOWN],
+    changes: [WORK, GONE],
+  },
+  attic: { headers: { 'x-artifact-groups': 'attic' }, sees: [] },
   family: { headers: { 'x-artifact-groups': 'everyone,family' }, sees: [KIN] },
   'no groups': { headers: { 'x-artifact-groups': '' }, sees: [] },
   'no header': { headers: {}, sees: [] },
@@ -62,10 +87,15 @@ const EXPECTED: Record<string, { access: string; path: (key: string) => string }
   thumb: { access: 'page', path: (k) => `/_api/thumbs/${k}` },
   fit: { access: 'page', path: (k) => `/_api/artifacts/${k}/fit` },
   'fit-page': { access: 'page', path: (k) => `/_api/fit-page/${k}` },
-  publish: { access: 'upload-change', path: () => '/_api/publish' },
-  edit: { access: 'upload-change', path: (k) => `/_api/artifacts/${k}/edit` },
-  remove: { access: 'upload-change', path: (k) => `/_api/artifacts/${k}/remove` },
-  restore: { access: 'upload-change', path: (k) => `/_api/artifacts/${k}/restore` },
+  'upload-page': { access: 'writer', path: () => '/upload' },
+  tool: { access: 'writer', path: () => '/_api/tool' },
+  removed: { access: 'writer', path: () => '/_api/removed' },
+  staging: { access: 'public', path: () => `/_may-upload/work.${NOWHERE}` },
+  drawing: { access: 'public', path: (k) => `/_drawing/${k}` },
+  publish: { access: 'manage-change', path: () => '/_api/publish' },
+  edit: { access: 'manage-change', path: (k) => `/_api/artifacts/${k}/edit` },
+  remove: { access: 'manage-change', path: (k) => `/_api/artifacts/${k}/remove` },
+  restore: { access: 'manage-change', path: (k) => `/_api/artifacts/${k}/restore` },
   star: { access: 'own-page-change', path: (k) => `/_api/artifacts/${k}/star` },
   move: { access: 'own-page-change', path: (k) => `/_api/artifacts/${k}/move` },
   visibility: { access: 'own-page-change', path: (k) => `/_api/artifacts/${k}/visibility` },
@@ -73,6 +103,7 @@ const EXPECTED: Record<string, { access: string; path: (key: string) => string }
     access: 'own-page-change',
     path: () => '/_api/folders/work/visibility',
   },
+  'folder-managers': { access: 'own-page-change', path: () => '/_api/folders/work/managers' },
 };
 
 let dir: string;
@@ -101,16 +132,22 @@ beforeAll(async () => {
   await writeFile(join(dir, 'dist', 'index.html'), '<!doctype html>');
   await writeFile(join(dir, 'dist', '_ui', 'app.js'), '');
   await writeFile(join(dir, 'thumb.webp'), 'thumb');
+  await writeFile(join(dir, 'tool'), '#!/bin/sh\nVERSION = "7"\n');
   store = new Store({ data: dir, now: () => Date.now(), log: () => undefined });
   await store.open();
   await store.setFolder('work', ['work']);
+  await store.setManagers('work', ['work']);
+  await publish(LAB, 'attic');
   await publish(SECRET, 'plans');
   await publish(WORK, 'work');
   await publish(CLOSED, 'work', { visibleTo: [] });
+  await publish(SHOWN, 'plans', { visibleTo: ['work'] });
   await publish(KIN, 'plans', { visibleTo: ['family'] });
   await publish(LOOSE, undefined);
   await publish(GONE, 'work');
   await store.remove(GONE);
+  await publish(BIN, 'plans');
+  await store.remove(BIN);
   deps = {
     store,
     access: accessConfig({}),
@@ -123,7 +160,9 @@ beforeAll(async () => {
     hmmEndpoint: '',
     shareAdmin: 'https://approve.example',
     artifacts: () => listArtifacts(join(dir, 'a'), (x) => store.meta(x)),
+    tool: join(dir, 'tool'),
     thumb: async () => join(dir, 'thumb.webp'),
+    drawing: new Drawing(),
   };
   const handle = createHandler(deps);
   server = createServer((req, res) => void handle(req, res));
@@ -166,7 +205,7 @@ describe('every route', () => {
 const pageRoutes = Object.entries(EXPECTED).filter(([, e]) => /^(page|gate)$/.test(e.access));
 const changes = Object.entries(EXPECTED).filter(([, e]) => e.access.endsWith('-change'));
 
-for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
+for (const [who, { headers, sees, changes: own = [] }] of Object.entries(VIEWERS)) {
   const owner = sees.length === PAGES.length;
 
   describe(who, () => {
@@ -199,7 +238,10 @@ for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
       }
       const meta = JSON.parse((await get('/_api/meta', headers)).body);
       expect(meta.owner).toBe(owner);
-      if (!owner) expect(Object.keys(meta).sort()).toEqual(['hmmEndpoint', 'owner', 'version']);
+      if (!owner)
+        expect(Object.keys(meta).sort()).toEqual(
+          ['hmmEndpoint', 'owner', 'version', ...(own.length ? ['manages', 'tool'] : [])].sort(),
+        );
     });
 
     it('is sent no name of a page or folder it does not see, on any route', async () => {
@@ -208,14 +250,19 @@ for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
         [WORK]: 'work',
         [CLOSED]: 'work',
         [KIN]: 'plans',
+        [SHOWN]: 'plans',
+        [LAB]: 'attic',
       };
-      const own = new Set(sees.flatMap((x) => [slugOf[x], folderOf[x]]));
-      const foreign = [...Object.values(slugOf), 'plans', 'work'].filter((x) => !own.has(x));
+      const known = new Set(sees.flatMap((x) => [slugOf[x], folderOf[x]]));
+      const foreign = [...Object.values(slugOf), 'plans', 'work', 'attic'].filter(
+        (x) => !known.has(x) && !own.some((p) => slugOf[p] === x),
+      );
       for (const [name, e] of Object.entries(EXPECTED))
         for (const page of [...PAGES, GONE, NOWHERE]) {
           const all = [await get(e.path(page), headers)];
           if (!owner)
             all.push(
+              // Of another page of this site: nothing is changed.
               await post(e.path(page), headers).then(async (r) => ({
                 status: r.status,
                 body: await r.text(),
@@ -227,7 +274,7 @@ for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
         }
     });
 
-    if (!owner)
+    if (!owner && !own.length)
       it.each(changes)('%s: refused alike, whatever is there', async (_, e) => {
         for (const page of [...PAGES, GONE, NOWHERE]) {
           const own = { ...headers, 'sec-fetch-site': 'same-origin' };
@@ -238,6 +285,222 @@ for (const [who, { headers, sees }] of Object.entries(VIEWERS)) {
       });
   });
 }
+
+const manage = changes.filter(([, x]) => x.access === 'manage-change').map(([name]) => name);
+const ownPage = { 'sec-fetch-site': 'same-origin' };
+
+describe('pages for whoever may upload', () => {
+  it.each(Object.entries(VIEWERS))('%s', async (_, { headers, changes: own = [] }) => {
+    for (const path of ['/upload', '/_api/removed', '/_api/tool']) {
+      const seen = await get(path, headers);
+      if (own.length) expect(seen.status).toBe(200);
+      else expect(seen).toEqual(await get(`${path}x`, headers));
+    }
+    if (own.length) {
+      expect(JSON.parse((await get('/_api/meta', headers)).body).tool).toEqual({ version: '7' });
+      const list = JSON.parse((await get('/_api/removed', headers)).body);
+      const there = list.map((a: { id: string }) => a.id).sort();
+      expect(there).toEqual([GONE, BIN].filter((x) => own.includes(x)).sort());
+    }
+  });
+});
+
+describe('a group with a folder of its own', () => {
+  const work = { 'x-artifact-groups': 'attic,work', ...ownPage };
+  const OUTSIDE = [SHOWN, SECRET, CLOSED, KIN, LOOSE, LAB, BIN, id('9')];
+  const say = async (path: string, body: unknown, headers: Record<string, string> = work) => {
+    const res = await post(path, headers, body);
+    return { status: res.status, body: await res.json() };
+  };
+  let n = 0;
+  /** What nginx lets through into the staging area. */
+  async function stage(content: string, group = 'work') {
+    const staging = `${group ? `${group}.` : ''}${String(++n).padStart(32, '0')}`;
+    await mkdir(join(dir, '_staging', staging));
+    await writeFile(join(dir, '_staging', staging, 'index.html'), content);
+    return { staging, files: { 'index.html': sha(content) } };
+  }
+
+  it.each(['edit', 'remove', 'restore'])('%s: a page outside is like no page', async (verb) => {
+    const answers = new Set<string>();
+    for (const page of OUTSIDE) {
+      for (const key of [page, slugOf[page] ?? 'nothing-here'])
+        answers.add(JSON.stringify(await say(`/_api/artifacts/${key}/${verb}`, { title: 'mine' })));
+    }
+    expect([...answers]).toHaveLength(1);
+    expect([...answers][0]).toContain('"status":404');
+    for (const page of PAGES) expect(store.meta(page)?.title).toBe(`Title of ${slugOf[page]}`);
+  });
+
+  it('publish: another page by `to`, by its id or by a staging id is like no page', async () => {
+    const answers = new Set<string>();
+    for (const page of OUTSIDE)
+      for (const target of [{ to: page }, { to: slugOf[page] ?? 'nothing-here' }, { id: page }])
+        answers.add(
+          JSON.stringify(await say('/_api/publish', { ...(await stage('new')), ...target })),
+        );
+    expect([...answers]).toHaveLength(1);
+    expect([...answers][0]).toContain('"status":404');
+    for (const page of PAGES) expect(store.meta(page)?.versions).toHaveLength(1);
+  });
+
+  it('publish: takes files from its own staging area only', async () => {
+    for (const group of ['', 'attic', 'family', 'admin']) {
+      const res = await say('/_api/publish', { ...(await stage('x', group)), title: 'x' });
+      expect(res.status).toBe(400);
+    }
+    for (const staging of [`work.${id('1')}/../${id('1')}`, '../a', `work.work.${id('1')}`])
+      expect((await say('/_api/publish', { ...(await stage('x')), staging })).status).toBe(400);
+  });
+
+  it('another folder is refused alike, whether it exists or not', async () => {
+    for (const project of ['plans', 'attic', 'no-such-folder', 'Work', 'work ']) {
+      const made = await say('/_api/publish', { ...(await stage('x')), project });
+      const moved = await say(`/_api/artifacts/${WORK}/edit`, { project });
+      if (project.trim() === 'work') continue;
+      for (const res of [made, moved])
+        expect(res).toEqual({ status: 403, body: { error: 'you cannot write to this folder' } });
+    }
+    expect(store.meta(WORK)?.project).toBe('work');
+  });
+
+  it('cannot say who sees a page, star it or change a folder', async () => {
+    for (const visibleTo of [null, [], ['work'], ['family']]) {
+      expect((await say(`/_api/artifacts/${WORK}/edit`, { visibleTo })).status).toBe(403);
+      const made = { ...(await stage('x')), visibleTo };
+      expect((await say('/_api/publish', made)).status).toBe(403);
+    }
+    for (const [name, e] of changes)
+      if (!manage.includes(name))
+        expect(await say(e.path(WORK), { on: true, managedBy: ['attic'] }), name).toEqual({
+          status: 403,
+          body: { error: 'forbidden' },
+        });
+    expect(store.managers()).toEqual({ work: ['work'] });
+  });
+
+  it('is refused from a published page and without a browser that names its own', async () => {
+    for (const site of ['cross-site', 'same-site', 'none', ''])
+      for (const name of manage)
+        expect(
+          (await say(EXPECTED[name]?.path(WORK) ?? '', {}, { ...work, 'sec-fetch-site': site }))
+            .status,
+        ).toBe(403);
+  });
+
+  it('learns nothing from related pages', async () => {
+    const tell = (x: string) => say(`/_api/artifacts/${WORK}/edit`, { related: [x] });
+    for (const page of [SECRET, CLOSED, LAB]) {
+      const { status, body } = await tell(page);
+      expect({ status, error: body.error.replace(page, 'x') }).toEqual({
+        status: 400,
+        error: 'unknown artifact: x',
+      });
+      expect((await tell(id('9'))).status).toBe(400);
+    }
+  });
+
+  it('gets addresses of its own, so a taken one tells nothing', async () => {
+    const edit = (slug: string) => say(`/_api/artifacts/${WORK}/edit`, { slug });
+    expect((await edit('secret-plan')).body.slug).toBe('work--secret-plan');
+    expect((await edit('work--other')).body.slug).toBe('work--other');
+    await store.edit(WORK, { slug: 'work-plan' });
+    const made = await say('/_api/publish', { ...(await stage('x')), title: 'Secret plan' });
+    expect(made.body.slug).toBe('work--secret-plan');
+    await expect(store.edit(SECRET, { slug: 'work--mine' })).rejects.toMatchObject({ status: 400 });
+    await store.remove(made.body.id);
+  });
+
+  it('uploads, renames, replaces, removes and brings back', async () => {
+    const made = await say('/_api/publish', {
+      ...(await stage('<title>First</title>')),
+      session: { url: 'https://sessions.example/1' },
+    });
+    const { id: page } = made.body;
+    expect(made).toEqual({ status: 200, body: { id: page, slug: 'work--first', version: 1 } });
+    expect(store.meta(page)).toMatchObject({ project: 'work' });
+    expect(store.meta(page)?.session).toBeUndefined();
+    expect(store.seenBy(page)).toEqual(['work']);
+    const next = await say('/_api/publish', { ...(await stage('second')), to: 'work--first' });
+    expect(next.body.version).toBe(2);
+    expect((await say(`/_api/artifacts/${page}/edit`, { title: 'Better' })).status).toBe(200);
+    expect((await say(`/_api/artifacts/${page}/remove`, {})).status).toBe(200);
+    expect((await get(`/p/${page}`, work)).status).toBe(404);
+    expect((await say(`/_api/artifacts/${page}/restore`, {})).status).toBe(200);
+    expect((await get(`/p/${page}`, work)).status).toBe(200);
+    await store.edit(page, { visibleTo: [] });
+    expect((await say(`/_api/artifacts/${page}/remove`, {})).status).toBe(404);
+    await store.remove(page);
+  });
+
+  it('sees its new page although the folder is closed to it', async () => {
+    await store.setFolder('work', []);
+    const { body } = await say('/_api/publish', { ...(await stage('x')), title: 'New' });
+    expect((await get(`/p/${body.id}`, work)).status).toBe(200);
+    await store.setFolder('work', ['work']);
+    await store.remove(body.id);
+  });
+
+  it('ends when the owner takes the folder back', async () => {
+    const admin = { 'x-artifact-groups': 'admin', ...ownPage };
+    const set = (managedBy: string[]) =>
+      say('/_api/folders/work/managers', { managedBy }, admin).then((r) => r.status);
+    expect(await set([])).toBe(200);
+    expect((await say(`/_api/artifacts/${WORK}/edit`, { title: 'x' })).status).toBe(403);
+    expect((await get('/upload', work)).status).toBe(404);
+    expect(await set(['work'])).toBe(200);
+    const again = new Store({ data: dir, now: () => Date.now(), log: () => undefined });
+    await again.open();
+    expect(again.managers()).toEqual({ work: ['work'] });
+  });
+});
+
+describe('a file on its way in', () => {
+  const ask = async (name: string, headers: Record<string, string>, size = '5') => {
+    const res = await fetch(`${base}/_may-upload/${name}`, {
+      headers: { 'x-upload-size': size, ...headers },
+    });
+    return res.headers.get('x-refused') ?? res.status;
+  };
+  it.each(Object.entries(VIEWERS))('%s', async (_, { headers, sees, changes: own = [] }) => {
+    const owner = sees.length === PAGES.length;
+    const from = { ...headers, ...ownPage };
+    expect(await ask(id('a'), from)).toBe(owner ? 204 : 'hidden');
+    expect(await ask(`work.${id('a')}`, from)).toBe(!owner && own.length ? 204 : 'hidden');
+    for (const name of [`attic.${id('a')}`, `family.${id('a')}`, 'work.x', 'x', `.${id('a')}`])
+      expect(await ask(name, from)).toBe('hidden');
+    if (!headers['x-artifact-writer'])
+      expect(await ask(`work.${id('a')}`, { ...headers, 'sec-fetch-site': 'cross-site' })).toBe(
+        'hidden',
+      );
+  });
+
+  it('stops a group at its limit, counting what it never published', async () => {
+    const by = { owner: false, groups: ['work'] };
+    const MB = 1024 * 1024;
+    let free = 3000 * MB;
+    const small = new Store({
+      data: dir,
+      now: () => Date.now() + 2 * 3_600_000,
+      log: () => undefined,
+      free: async () => free,
+    });
+    await small.open();
+    await small.sweep();
+    const name = `work.${id('b')}`;
+    expect(await small.refuses(by, name, 200 * MB)).toBeUndefined();
+    expect(await small.refuses(by, name, 201 * MB)).toBe('much');
+    await mkdir(join(dir, '_staging', `work.${id('c')}`));
+    await writeFile(join(dir, '_staging', `work.${id('c')}`, 'left'), Buffer.alloc(2 * MB));
+    expect(await small.refuses(by, name, 199 * MB)).toBe('much');
+    await small.sweep();
+    expect(await small.refuses(by, name, 199 * MB)).toBeUndefined();
+    free = 1025 * MB;
+    expect(await small.refuses(by, name, 2 * MB)).toBe('full');
+    expect(await small.refuses(by, name, Number.NaN)).toBe('full');
+    expect(await small.refuses({ owner: true, groups: [] }, id('b'), 2 * MB)).toBeUndefined();
+  });
+});
 
 describe('the owner', () => {
   const admin = { 'x-artifact-groups': 'admin' };
@@ -264,9 +527,10 @@ describe('the owner', () => {
     expect(store.seenBy(CLOSED)).toEqual([]);
   });
 
-  it('keeps edit, remove, restore and publish to the uploader', async () => {
-    for (const [name, e] of changes.filter(([, x]) => x.access === 'upload-change'))
-      expect((await post(e.path(SECRET), own)).status, name).toBe(403);
+  it('uploads from the own pages, not from a published one', async () => {
+    for (const name of manage)
+      expect((await post(EXPECTED[name]?.path(SECRET) ?? '', admin)).status, name).toBe(403);
+    expect((await post(`/_api/artifacts/${SECRET}/edit`, own)).status).toBe(200);
   });
 });
 

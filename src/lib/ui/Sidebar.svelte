@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Icon } from '@dorsk/tsumikit';
+  import { page } from '$app/state';
   import { library } from '../library.svelte.ts';
   import { m } from '../paraglide/messages.js';
   import {
@@ -27,6 +28,7 @@
     onnavigate?: () => void;
   } = $props();
 
+  const uploading = $derived(page.route.id === '/upload');
   const marked = $derived(starred(library.items));
   const list = $derived(folders(library.items));
   let more = $state(false);
@@ -81,7 +83,7 @@
     {/each}
     <hr />
   {/if}
-  <a class="item" href="/" class:active={!folder} aria-current={folder ? undefined : 'page'} onclick={onnavigate}>
+  <a class="item" href="/" class:active={!folder && !uploading} aria-current={folder || uploading ? undefined : 'page'} onclick={onnavigate}>
     <Icon name="clock" size={14} />
     <span class="label">{m.recent()}</span>
     <span class="count">{library.items.length}</span>
@@ -107,6 +109,13 @@
   {/if}
   {#if list.none}
     {@render item(NO_FOLDER, list.none)}
+  {/if}
+  {#if library.canUpload}
+    <hr />
+    <a class="item" href={folder && folder !== NO_FOLDER ? `/upload?project=${encodeURIComponent(folder)}` : '/upload'} class:active={uploading} aria-current={uploading ? 'page' : undefined} onclick={onnavigate}>
+      <Icon name="upload" size={14} />
+      <span class="label">{m.upload()}</span>
+    </a>
   {/if}
 </nav>
 

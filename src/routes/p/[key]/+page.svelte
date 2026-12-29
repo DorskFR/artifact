@@ -91,14 +91,14 @@
 </script>
 
 <svelte:window {onmessage} />
-<svelte:head><title>{a?.title ?? m.app_name()}</title></svelte:head>
+<svelte:head><title>{listed?.title ?? m.app_name()}</title></svelte:head>
 
 <Frame fill {folder} openId={a?.id} inFolder={near?.all}>
 {#snippet header(toggler)}
   <header data-sveltekit-replacestate>
     <span class="toggler">{@render toggler()}</span>
     <IconButton as="a" href={folderUrl(folder)} icon="back" label={library.fromList || !folder ? m.back_to_list() : m.back_to_folder({ folder: folderName(folder) })} box="sm" variant="ghost" onclick={back} />
-    <div class="title"><Heading level={1} size="sm" truncate>{a?.title ?? ''}</Heading></div>
+    <div class="title"><Heading level={1} size="sm" truncate>{listed?.title ?? ''}</Heading></div>
     {#if listed?.project}<span class="project"><Badge size="sm">{listed.project}</Badge></span>{/if}
     {#if near && near.all.length > 1}
       <IconButton as="a" href={near.newer && pageUrl(near.newer)} disabled={!near.newer} icon="chevron-left" label={m.newer_in_folder({ folder: folderName(folder), title: near.newer?.title ?? '' })} box="sm" variant="ghost" />
@@ -136,7 +136,7 @@
 </div>
 </Frame>
 
-<ArtifactDrawer summary={details ? a : undefined} compareUrl={history.length > 1 ? compareUrl : undefined} onclose={() => (details = false)} />
+<ArtifactDrawer summary={details ? listed : undefined} compareUrl={history.length > 1 ? compareUrl : undefined} onclose={() => (details = false)} />
 
 <style>
   .view {

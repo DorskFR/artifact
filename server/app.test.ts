@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { accessConfig } from './access.ts';
 import { createHandler } from './app.ts';
+import { Drawing } from './drawing.ts';
 import { sha } from './store.test-util.ts';
 import { Store } from './store.ts';
 
@@ -33,7 +34,9 @@ beforeEach(async () => {
     hmmEndpoint: 'https://feedback.example',
     shareAdmin: 'https://approve.example',
     artifacts: async () => [],
+    tool: '',
     thumb: async () => undefined,
+    drawing: new Drawing(),
   });
   server = createServer((req, res) => void handle(req, res));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -59,7 +62,12 @@ describe('createHandler', () => {
       owner: true,
       groups: ['work'],
       folders: {},
+      managers: {},
     });
+  });
+
+  it('offers no tool when there is none', async () => {
+    expect((await fetch(`${base}/_api/tool`)).status).toBe(404);
   });
 
   it('serves the shell and assets with the right caching', async () => {
@@ -128,7 +136,8 @@ describe('createHandler', () => {
         expect((await post(p, { on: true }, { 'sec-fetch-site': site })).status).toBe(403);
     expect((await post(path, { on: true })).status).toBe(403);
     const own = { 'sec-fetch-site': 'same-origin' };
-    expect((await post('/_api/artifacts/disk-plan/edit', {}, own)).status).toBe(403);
+    expect((await post('/_api/artifacts/disk-plan/edit', {}, own)).status).toBe(200);
+    expect((await post('/_api/artifacts/disk-plan/edit', {})).status).toBe(403);
     expect((await post(path, { on: 'yes' }, own)).status).toBe(400);
     expect((await post(path, { on: true }, own)).status).toBe(200);
     const get = async () => (await fetch(`${base}/_api/artifacts/disk-plan`)).json();

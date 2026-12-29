@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { accessConfig, isGroup } from './access.ts';
 import { createHandler } from './app.ts';
 import { systemClock } from './clock.ts';
+import { Drawing } from './drawing.ts';
 import { measureFit } from './fit.ts';
 import { listArtifacts } from './index.ts';
 import { Listing } from './listing.ts';
@@ -20,6 +21,7 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 
 const origin = env.ARTIFACT_ORIGIN ?? 'http://127.0.0.1:8080';
 const chromium = env.CHROMIUM ?? '/usr/bin/chromium-headless-shell';
+const drawing = new Drawing();
 let measuring: Promise<unknown> = Promise.resolve();
 
 const thumbs = new Thumbnailer({
@@ -28,6 +30,7 @@ const thumbs = new Thumbnailer({
   origin,
   chromium,
   pdftoppm: env.PDFTOPPM ?? '/usr/bin/pdftoppm',
+  drawing,
 });
 const store = new Store({ data: dirname(resolve(ROOT)), now: systemClock, log });
 await store.open();
@@ -43,12 +46,15 @@ const handle = createHandler({
   dist: resolve(env.ARTIFACT_DIST ?? 'dist'),
   version,
   hmmEndpoint: env.ARTIFACT_HMM_ENDPOINT ?? '',
+  tool: env.ARTIFACT_TOOL ?? '',
   shareAdmin: env.SHARE_ADMIN_URL ?? '',
   artifacts: () => listing.get(),
   store,
   changed: () => listing.clear(),
   measure: (id) => {
-    const next = measuring.then(() => measureFit({ chromium, origin }, id));
+    const next = measuring.then(() =>
+      drawing.during(id, () => measureFit({ chromium, origin }, id)),
+    );
     const settled = next.catch((err) => {
       log('warn', 'not measured', { id, error: errorText(err) });
       return undefined;
@@ -57,6 +63,7 @@ const handle = createHandler({
     return settled;
   },
   thumb: (a) => thumbs.get(a),
+  drawing,
 });
 
 async function warm() {

@@ -20,6 +20,8 @@
     else if (a) void library.open(a.id, visibleTo, visibleTo ?? fromFolder);
   }
 
+  const managedBy = $derived(folder === undefined ? [] : (library.managers[folder] ?? []));
+
   const items = $derived([
     ...(folder === undefined
       ? [{ id: ':folder', label: m.seen_as_folder({ who: audience(fromFolder) }), pressed: !own, onselect: () => set(null) }]
@@ -32,6 +34,16 @@
       keepOpen: true,
       onselect: () => set(own?.includes(name) ? own.filter((g) => g !== name) : [...(own ?? []), name]),
     })),
+    ...(folder === undefined
+      ? []
+      : library.groups.map((name) => ({
+          id: `+${name}`,
+          label: m.managed_by({ group: name }),
+          pressed: managedBy.includes(name),
+          keepOpen: true,
+          onselect: () =>
+            void library.giveFolder(folder, managedBy.includes(name) ? managedBy.filter((g) => g !== name) : [...managedBy, name]),
+        }))),
   ]);
 </script>
 

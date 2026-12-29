@@ -35,6 +35,15 @@ export interface ArtifactMeta {
   visibleTo?: string[];
 }
 
+export interface RemovedArtifact {
+  id: string;
+  title: string;
+  project?: string;
+  removed: number;
+  /** Gone for good after this (ms). */
+  until: number;
+}
+
 export interface RelatedArtifact {
   id: string;
   slug: string;

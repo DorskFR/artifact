@@ -26,6 +26,7 @@
   } from '../view.ts';
   import { m } from '../paraglide/messages.js';
   import FolderPicker from './FolderPicker.svelte';
+  import PageActions from './PageActions.svelte';
 
   let {
     summary,
@@ -87,6 +88,7 @@
         <CopyButton text={link} label={m.drawer_copy_link()} showLabel />
         <CopyButton text={new URL(entryUrl(summary), location.origin).href} label={m.drawer_copy_raw()} showLabel />
       </div>
+      {#key summary.id}<PageActions a={summary} {onclose} />{/key}
       <dl class="facts">
         <dt>{m.fact_kind()}</dt>
         <dd><Badge size="sm" icon={KIND_ICON[summary.kind]}>{kindLabel(summary.kind)}</Badge></dd>

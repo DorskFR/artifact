@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Clock, systemClock } from './clock.ts';
+import { Drawing } from './drawing.ts';
 import { errorText, type Log, log } from './log.ts';
 import type { ArtifactSummary } from './types.ts';
 
@@ -29,6 +30,7 @@ export interface ThumbConfig {
   run?: Runner;
   now?: Clock;
   log?: Log;
+  drawing?: Drawing;
 }
 
 export const runProcess: Runner = (cmd, args, timeoutMs) =>
@@ -79,6 +81,7 @@ export class Thumbnailer {
       run: cfg.run ?? runProcess,
       now: cfg.now ?? systemClock,
       log: cfg.log ?? log,
+      drawing: cfg.drawing ?? new Drawing(),
     };
   }
 
@@ -111,7 +114,7 @@ export class Thumbnailer {
     const hit = await this.cached(a);
     if (hit) return hit;
     if (await this.failed(a)) return undefined;
-    const run = this.#chain.then(() => this.#render(a));
+    const run = this.#chain.then(() => this.#cfg.drawing.during(a.id, () => this.#render(a)));
     this.#chain = run.catch(() => undefined);
     return run;
   }
