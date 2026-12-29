@@ -3,7 +3,7 @@
 Public repository: no private hosts, tickets, names or artifact content in code, docs, tests or screenshots.
 
 - `server/`: Node, no runtime dependencies. `store.ts` owns the data directory; nginx only writes uploads into `_staging/`. Every change goes through its queue.
-- `src/`: SvelteKit single page on tsumikit. Strings live in `messages/en.json`.
+- `src/`: SvelteKit single page on tsumikit. Strings live in `messages/en.json`; the upload guide lives in `server/guide.ts`, for the page and the plain text alike.
 - nginx config and the upload CLI live in the deployment repository. A change to the paths in `README.md` needs both.
 - Versions never change and publishing is all or nothing. Nothing may write into `a/` or `v/` except `Store`.
 - Existing `/a/<id>/` links must keep working. Never delete an artifact outside `Store`.

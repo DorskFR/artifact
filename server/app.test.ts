@@ -35,6 +35,7 @@ beforeEach(async () => {
     shareAdmin: 'https://approve.example',
     artifacts: async () => [],
     tool: '',
+    guide: { site: 'https://pages.example', cert: 'c.crt', key: 'c.key' },
     thumb: async () => undefined,
     drawing: new Drawing(),
   });
