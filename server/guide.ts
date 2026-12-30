@@ -71,6 +71,10 @@ function apiLines(r: Reader): Line[] {
         `up() { id=${area}$(openssl rand -hex 16); "\${C[@]}" -T "$1" "$S/_staging/$id/index.html" && "\${C[@]}" ${JSON_TYPE} -d "{\\"staging\\":\\"$id\\",\\"files\\":{\\"index.html\\":\\"$(openssl dgst -sha256 -r "$1" | cut -d' ' -f1)\\"},$2}" "$S/_api/publish"; }`,
       ].join('\n'),
     },
+    {
+      label: 'The same with a certificate in the keychain of a Mac, after the lines above',
+      code: `C=(${KEYCHAIN_CURL} -sS --fail-with-body --cert NAME -H 'sec-fetch-site: same-origin')`,
+    },
     { label: 'Upload a page', code: `up page.html '"title":"My page"'` },
     { label: 'A new version', code: `up page.html '"to":"ADDRESS"'` },
     { label: 'Another title', code: change('edit', '{"title":"Better title"}') },
