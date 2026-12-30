@@ -41,6 +41,7 @@ function toolLines(r: Reader): Line[] {
     ['What was removed', 'artifact removed'],
     ['Bring one back', 'artifact restore ID'],
     ['No certificate found? Log in', 'artifact login FILE.p12'],
+    ['Several in the keychain of a Mac? Keep one', 'artifact login --keychain NAME'],
   ];
   if (!r.folder)
     lines.splice(
@@ -103,7 +104,10 @@ You need a client certificate as two PEM files. In the lines below they are ${r.
 
 ## With the tool (Python 3.9 or newer)
 
-It finds the certificate by itself. "put" prints the link of the page. Without --raw "reason" it refuses pages that break the rules for reports: a title of at most 80 characters, at most 250 visible words, something to look at, a viewport.
+It finds the certificate by itself, on a Mac also in the keychain when there is no file: the key stays there.
+macOS may ask once whether Python may use the key: answer "Always Allow" on the screen, within a minute.
+
+"put" prints the link of the page. Without --raw "reason" it refuses pages that break the rules for reports: a title of at most 80 characters, at most 250 visible words, something to look at, a viewport.
 
 ${blocks(toolLines(r))}
 
