@@ -118,15 +118,15 @@ export function folders(
   };
 }
 
-/** In the order they were starred. */
+/** The latest change first. */
 export const starred = (items: readonly ArtifactSummary[]) =>
-  items.filter((a) => a.starred).sort((a, b) => (a.starred ?? 0) - (b.starred ?? 0));
+  items.filter((a) => a.starred).sort(COMPARE.updated);
 
-/** The artifacts around one in its folder, newest first. */
+/** The artifacts around one in its folder, the latest change first. */
 export function neighbours(items: readonly ArtifactSummary[], id: string) {
   const own = items.find((a) => a.id === id);
   if (!own) return { all: [], newer: undefined, older: undefined };
-  const all = arrange(items, '', 'all', 'newest', folderOf(own));
+  const all = arrange(items, '', 'all', 'updated', folderOf(own));
   const at = all.findIndex((a) => a.id === id);
   return { all, newer: all[at - 1], older: all[at + 1] };
 }
@@ -186,6 +186,21 @@ export function dayLabel(ms: number, now: number): string {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+/** Short enough for a list: the time today, else the day, and the year once it is another one. */
+export function shortWhen(ms: number, now: number): string {
+  if (dayKey(ms) === dayKey(now))
+    return new Date(ms).toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear();
+  return new Date(ms).toLocaleDateString(undefined, {
+    month: 'short',
+    ...(sameYear ? { day: 'numeric' } : { year: 'numeric' }),
   });
 }
 
