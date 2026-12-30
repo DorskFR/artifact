@@ -10,6 +10,7 @@ import {
   kindCounts,
   NO_FOLDER,
   neighbours,
+  shortWhen,
   starred,
 } from './view.ts';
 
@@ -126,8 +127,14 @@ describe('folders', () => {
     expect(more.map((f) => f.name)).toEqual(['one']);
     expect(none).toBe(1);
   });
-  it('lists the starred ones in the order they were starred', () => {
+  it('lists the starred ones by their latest change', () => {
     expect(starred(items).map((a) => a.title)).toEqual(['d', 'c']);
+    const other = items.map((a) => (a.title === 'c' ? { ...a, updated: NOW + DAY } : a));
+    expect(starred(other).map((a) => a.title)).toEqual(['c', 'd']);
+  });
+  it('lists a folder by the latest change, however old an artifact is', () => {
+    const { all } = neighbours(items, items[1]?.id ?? '');
+    expect(all.map((a) => a.title)).toEqual(['d', 'b']);
   });
   it('groups a folder by month', () => {
     const groups = groupByDay(arrange(items, '', 'all', 'newest', 'web'), 'newest', NOW, 'month');
@@ -146,5 +153,13 @@ describe('folders', () => {
       older: undefined,
     });
     expect(neighbours(items, 'gone').all).toEqual([]);
+  });
+});
+
+describe('shortWhen', () => {
+  it('says the time today, the day this year, the month before that', () => {
+    expect(shortWhen(NOW, NOW)).toMatch(/12.00/);
+    expect(shortWhen(NOW - 2 * DAY, NOW)).toMatch(/3/);
+    expect(shortWhen(NOW - 400 * DAY, NOW)).toMatch(/2025/);
   });
 });

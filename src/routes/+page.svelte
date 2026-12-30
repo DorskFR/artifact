@@ -56,7 +56,7 @@
   const project = $derived(page.url.searchParams.get('project') ?? '');
   let query = $state(params.get('q') ?? '');
   let kind = $state<KindFilter>((params.get('kind') as KindFilter | null) ?? 'all');
-  let sort = $state<Sort>(stored('artifact.sort', SORTS, 'newest'));
+  let sort = $state<Sort>(stored('artifact.order', SORTS, 'updated'));
   let layout = $state<Layout>(stored('artifact.layout', ['grid', 'list'] as const, 'grid'));
   let selectedId = $state<string | undefined>(params.get('id') ?? undefined);
   let search = $state<HTMLInputElement | null>(null);
@@ -118,7 +118,7 @@
   });
 
   $effect(() => {
-    localStorage.setItem('artifact.sort', sort);
+    localStorage.setItem('artifact.order', sort);
     localStorage.setItem('artifact.layout', layout);
   });
 

@@ -10,6 +10,7 @@
     folderUrl,
     NO_FOLDER,
     pageUrl,
+    shortWhen,
     starred,
   } from '../view.ts';
 
@@ -40,6 +41,10 @@
   const inMore = $derived(list.more.find((f) => f.name === folder));
 </script>
 
+{#snippet when(a: ArtifactSummary)}
+  <time class="count" datetime={new Date(a.updated).toISOString()}>{shortWhen(a.updated, library.now)}</time>
+{/snippet}
+
 {#snippet item(name: string, count: number)}
   <a
     class="item"
@@ -65,6 +70,7 @@
           onclick={onnavigate}
         >
           <span class="label">{a.title}</span>
+          {@render when(a)}
         </a>
       {/each}
     </div>
@@ -79,6 +85,7 @@
       <a class="item" href={pageUrl(a)} title={a.title} class:active={a.id === openId} onclick={onnavigate}>
         <Icon name="star" size={14} />
         <span class="label">{a.title}</span>
+        {@render when(a)}
       </a>
     {/each}
     <hr />
@@ -177,6 +184,7 @@
     color: var(--text-faint);
     font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .inside {
     display: flex;
