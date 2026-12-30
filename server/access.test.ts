@@ -484,6 +484,7 @@ describe('the guide', () => {
     const text = await read(groups);
     expect(text).toContain('in the keychain when there is no file: the key stays there');
     expect(text).toContain('artifact login --keychain NAME');
+    expect(text).toContain('/usr/bin/curl -fsS --cert NAME https://pages.example/_api/tool');
   });
 });
 

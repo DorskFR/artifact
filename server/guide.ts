@@ -18,16 +18,18 @@ export interface Line {
 
 const JSON_TYPE = "-H 'content-type: application/json'";
 
+// Apple's own curl signs with a key that stays in the keychain. NAME is the name of the certificate there.
+const KEYCHAIN_CURL = 'env CURL_SSL_BACKEND=secure-transport /usr/bin/curl';
+
 const agentPrompt = (r: Reader) =>
   `Read this guide and publish there: curl -sS --cert ${r.cert} --key ${r.key} ${r.site}/_api/guide`;
 
 function toolLines(r: Reader): Line[] {
   const page = `${r.site}/p/ADDRESS`;
+  const download = (curl: string) =>
+    `mkdir -p ~/.local/bin && ${curl} ${r.site}/_api/tool -o ~/.local/bin/artifact && chmod +x ~/.local/bin/artifact`;
   const lines: [string, string][] = [
-    [
-      'Get the tool',
-      `mkdir -p ~/.local/bin && curl -fsS --cert ${r.cert} --key ${r.key} ${r.site}/_api/tool -o ~/.local/bin/artifact && chmod +x ~/.local/bin/artifact`,
-    ],
+    ['Get the tool', download(`curl -fsS --cert ${r.cert} --key ${r.key}`)],
     ['Upload a page', 'artifact put page.html --raw "my page"'],
     ['Upload a folder', 'artifact put my-folder/ --raw "my pages"'],
     ['A new version of a page', `artifact put page.html --raw "my page" --to ${page}`],
@@ -41,7 +43,11 @@ function toolLines(r: Reader): Line[] {
     ['What was removed', 'artifact removed'],
     ['Bring one back', 'artifact restore ID'],
     ['No certificate found? Log in', 'artifact login FILE.p12'],
-    ['Several in the keychain of a Mac? Keep one', 'artifact login --keychain NAME'],
+    [
+      'Get the tool with a certificate in the keychain of a Mac',
+      download(`${KEYCHAIN_CURL} -fsS --cert NAME`),
+    ],
+    ['Several in the keychain? Keep one', 'artifact login --keychain NAME'],
   ];
   if (!r.folder)
     lines.splice(
@@ -100,7 +106,7 @@ export function guideText(r: Reader): string {
 
 ${where}
 
-You need a client certificate as two PEM files. In the lines below they are ${r.cert} and ${r.key}. ADDRESS is the last part of a page's link, ${r.site}/p/ADDRESS.
+You need a client certificate as two PEM files. In the lines below they are ${r.cert} and ${r.key}. On a Mac it can be in the keychain instead: NAME is its name there, and curl needs SecureTransport in /usr/bin/curl --version. ADDRESS is the last part of a page's link, ${r.site}/p/ADDRESS.
 
 ## With the tool (Python 3.9 or newer)
 
