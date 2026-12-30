@@ -479,6 +479,14 @@ describe('the guide', () => {
     expect(text).toContain('--visible-to');
     expect(text).toContain('https://pages.example/_api/tool');
   });
+
+  it.each(['admin', 'work'])('tells %s about the keychain of a Mac', async (groups) => {
+    const text = await read(groups);
+    expect(text).toContain('in the keychain when there is no file: the key stays there');
+    expect(text).toContain('artifact login --keychain NAME');
+    expect(text).toContain('/usr/bin/curl -fsS --cert NAME https://pages.example/_api/tool');
+    expect(text).toContain('/usr/bin/curl -sS --fail-with-body --cert NAME -H');
+  });
 });
 
 describe('a file on its way in', () => {

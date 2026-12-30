@@ -18,16 +18,18 @@ export interface Line {
 
 const JSON_TYPE = "-H 'content-type: application/json'";
 
+// Apple's own curl signs with a key that stays in the keychain. NAME is the name of the certificate there.
+const KEYCHAIN_CURL = 'env CURL_SSL_BACKEND=secure-transport /usr/bin/curl';
+
 const agentPrompt = (r: Reader) =>
   `Read this guide and publish there: curl -sS --cert ${r.cert} --key ${r.key} ${r.site}/_api/guide`;
 
 function toolLines(r: Reader): Line[] {
   const page = `${r.site}/p/ADDRESS`;
+  const download = (curl: string) =>
+    `mkdir -p ~/.local/bin && ${curl} ${r.site}/_api/tool -o ~/.local/bin/artifact && chmod +x ~/.local/bin/artifact`;
   const lines: [string, string][] = [
-    [
-      'Get the tool',
-      `mkdir -p ~/.local/bin && curl -fsS --cert ${r.cert} --key ${r.key} ${r.site}/_api/tool -o ~/.local/bin/artifact && chmod +x ~/.local/bin/artifact`,
-    ],
+    ['Get the tool', download(`curl -fsS --cert ${r.cert} --key ${r.key}`)],
     ['Upload a page', 'artifact put page.html --raw "my page"'],
     ['Upload a folder', 'artifact put my-folder/ --raw "my pages"'],
     ['A new version of a page', `artifact put page.html --raw "my page" --to ${page}`],
@@ -41,6 +43,11 @@ function toolLines(r: Reader): Line[] {
     ['What was removed', 'artifact removed'],
     ['Bring one back', 'artifact restore ID'],
     ['No certificate found? Log in', 'artifact login FILE.p12'],
+    [
+      'Get the tool with a certificate in the keychain of a Mac',
+      download(`${KEYCHAIN_CURL} -fsS --cert NAME`),
+    ],
+    ['Several in the keychain? Keep one', 'artifact login --keychain NAME'],
   ];
   if (!r.folder)
     lines.splice(
@@ -63,6 +70,10 @@ function apiLines(r: Reader): Line[] {
         `C=(curl -sS --fail-with-body --cert ${r.cert} --key ${r.key} -H 'sec-fetch-site: same-origin'); S=${r.site}`,
         `up() { id=${area}$(openssl rand -hex 16); "\${C[@]}" -T "$1" "$S/_staging/$id/index.html" && "\${C[@]}" ${JSON_TYPE} -d "{\\"staging\\":\\"$id\\",\\"files\\":{\\"index.html\\":\\"$(openssl dgst -sha256 -r "$1" | cut -d' ' -f1)\\"},$2}" "$S/_api/publish"; }`,
       ].join('\n'),
+    },
+    {
+      label: 'The same with a certificate in the keychain of a Mac, after the lines above',
+      code: `C=(${KEYCHAIN_CURL} -sS --fail-with-body --cert NAME -H 'sec-fetch-site: same-origin')`,
     },
     { label: 'Upload a page', code: `up page.html '"title":"My page"'` },
     { label: 'A new version', code: `up page.html '"to":"ADDRESS"'` },
@@ -99,11 +110,14 @@ export function guideText(r: Reader): string {
 
 ${where}
 
-You need a client certificate as two PEM files. In the lines below they are ${r.cert} and ${r.key}. ADDRESS is the last part of a page's link, ${r.site}/p/ADDRESS.
+You need a client certificate as two PEM files. In the lines below they are ${r.cert} and ${r.key}. On a Mac it can be in the keychain instead: NAME is its name there, and curl needs SecureTransport in /usr/bin/curl --version. ADDRESS is the last part of a page's link, ${r.site}/p/ADDRESS.
 
 ## With the tool (Python 3.9 or newer)
 
-It finds the certificate by itself. "put" prints the link of the page. Without --raw "reason" it refuses pages that break the rules for reports: a title of at most 80 characters, at most 250 visible words, something to look at, a viewport.
+It finds the certificate by itself, on a Mac also in the keychain when there is no file: the key stays there.
+macOS may ask once whether Python may use the key: answer "Always Allow" on the screen, within a minute.
+
+"put" prints the link of the page. Without --raw "reason" it refuses pages that break the rules for reports: a title of at most 80 characters, at most 250 visible words, something to look at, a viewport.
 
 ${blocks(toolLines(r))}
 
