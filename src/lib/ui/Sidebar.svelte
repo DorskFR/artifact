@@ -1,10 +1,24 @@
+<script lang="ts" module>
+  import { type Tree, isOpen, savedTree, saveTree, select, toggle } from '../tree.ts';
+
+  // One for all pages: each has a sidebar of its own.
+  let tree = $state.raw(savedTree(localStorage));
+  function change(to: Tree) {
+    if (to === tree) return;
+    tree = to;
+    saveTree(localStorage, to);
+  }
+</script>
+
 <script lang="ts">
-  import { Icon } from '@dorsk/tsumikit';
+  import { untrack } from 'svelte';
+  import { Icon, IconButton } from '@dorsk/tsumikit';
   import { page } from '$app/state';
   import { library } from '../library.svelte.ts';
   import { m } from '../paraglide/messages.js';
   import {
     type ArtifactSummary,
+    arrange,
     folderName,
     folders,
     folderUrl,
@@ -17,23 +31,34 @@
   let {
     folder,
     openId,
-    inFolder = [],
     onnavigate,
   }: {
     /** Open folder; '' for all. */
     folder: string;
     /** The artifact shown, when a page is open. */
     openId?: string;
-    /** Its folder's artifacts, listed below the folder. */
-    inFolder?: ArtifactSummary[];
+    /** Only where the sidebar goes away after a choice. */
     onnavigate?: () => void;
   } = $props();
 
   const uploading = $derived(page.route.id === '/upload');
   const marked = $derived(starred(library.items));
   const list = $derived(folders(library.items));
-  let more = $state(false);
+  const onPage = $derived(page.route.id === '/p/[key]');
+  // A page knows its folder only once it is loaded.
+  $effect.pre(() => {
+    if (folder || !onPage) change(select(untrack(() => tree), folder));
+  });
+
+  function again(e: MouseEvent, name: string) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || onnavigate) return onnavigate?.();
+    if (name !== folder || page.route.id !== '/') return;
+    e.preventDefault();
+    change(toggle(tree, name));
+  }
+
   const inSight = (el: HTMLElement) => {
+    if (!openId) return;
     const open = el.querySelector<HTMLElement>('[aria-current]');
     if (open) el.scrollTop += open.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 2;
   };
@@ -46,21 +71,18 @@
 {/snippet}
 
 {#snippet item(name: string, count: number)}
-  <a
-    class="item"
-    href={folderUrl(name)}
-    class:active={folder === name}
-    aria-current={folder === name ? 'page' : undefined}
-    onclick={onnavigate}
-  >
-    <Icon name="folder" size={14} />
-    <span class="label">{folderName(name)}</span>
-    <span class="count">{count}</span>
-  </a>
-  {#if folder === name && inFolder.length > 1}
-    {#key openId}
+  {@const open = isOpen(tree, name)}
+  <div class="row" class:active={folder === name}>
+    <IconButton icon={open ? 'chevron-down' : 'chevron-right'} label={folderName(name)} aria-expanded={open} size={14} box="xs" variant="ghost" onclick={() => change(toggle(tree, name))} />
+    <a class="item" href={folderUrl(name)} aria-current={folder === name ? 'page' : undefined} onclick={(e) => again(e, name)}>
+      <Icon name="folder" size={14} />
+      <span class="label">{folderName(name)}</span>
+      <span class="count">{count}</span>
+    </a>
+  </div>
+  {#if open}
     <div class="inside" {@attach inSight}>
-      {#each inFolder as a (a.id)}
+      {#each arrange(library.items, '', 'all', 'updated', name) as a (a.id)}
         <a
           class="item"
           href={pageUrl(a)}
@@ -74,7 +96,6 @@
         </a>
       {/each}
     </div>
-    {/key}
   {/if}
 {/snippet}
 
@@ -99,13 +120,13 @@
   {#each list.main as f (f.name)}
     {@render item(f.name, f.count)}
   {/each}
-  {#if inMore && !more}
+  {#if inMore && !tree.more}
     {@render item(inMore.name, inMore.count)}
   {/if}
   {#if list.more.length}
-    <details bind:open={more}>
+    <details bind:open={() => tree.more, (more) => change({ ...tree, more })}>
       <summary class="item">
-        <Icon name={more ? 'chevron-down' : 'chevron-right'} size={14} />
+        <Icon name={tree.more ? 'chevron-down' : 'chevron-right'} size={14} />
         <span class="label">{m.folders_more()}</span>
         <span class="count">{list.more.length}</span>
       </summary>
@@ -162,12 +183,43 @@
     text-decoration: none;
     cursor: pointer;
   }
-  .item:hover {
+  .row {
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-sm);
+  }
+  /* As high as the rows, its sign in line with the other icons. */
+  .row > :global(button) {
+    flex: none;
+    justify-content: flex-start;
+    width: var(--sp-6);
+    min-width: 0;
+    height: var(--sp-6);
+    min-height: 0;
+    padding: 0 0 0 var(--sp-2);
+    color: inherit;
+  }
+  .row {
+    color: var(--text-muted);
+  }
+  .row .item {
+    flex: 1;
+    padding-inline-start: 0;
+  }
+  .row .item:hover {
+    background: none;
+  }
+  .item:hover,
+  .row:hover {
     background: var(--surface-fill);
     color: var(--text);
   }
-  .item.active {
+  .item.active,
+  .row.active {
     background: var(--surface-fill-2);
+  }
+  .item.active,
+  .row.active .item {
     color: var(--text);
   }
   .item :global(svg) {
@@ -198,6 +250,10 @@
   @media (pointer: coarse), (max-width: 63.99rem) {
     .item {
       min-height: 44px;
+    }
+    .row > :global(button) {
+      width: 40px;
+      height: 44px;
     }
   }
 </style>

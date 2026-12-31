@@ -93,7 +93,7 @@
 <svelte:window {onmessage} />
 <svelte:head><title>{listed?.title ?? m.app_name()}</title></svelte:head>
 
-<Frame fill {folder} openId={a?.id} inFolder={near?.all}>
+<Frame fill {folder} openId={a?.id}>
 {#snippet header(toggler)}
   <header data-sveltekit-replacestate>
     <span class="toggler">{@render toggler()}</span>
