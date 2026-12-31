@@ -74,6 +74,7 @@
   "versions_heading": "Versions",
   "version_n": "Version {n}",
   "version_latest": "Version {n} (latest)",
+  "pdf_open": "Open the PDF",
   "missing_title": "No such artifact",
   "missing_description": "It may have been removed.",
   "origins_heading": "Came from",
