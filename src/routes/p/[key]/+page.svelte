@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, EmptyState, Heading, IconButton, Select, Spinner } from '@dorsk/tsumikit';
+  import { Badge, Button, EmptyState, Heading, IconButton, Select, Spinner } from '@dorsk/tsumikit';
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getArtifact, getMeta } from '#lib/api.ts';
@@ -60,6 +60,8 @@
     other ? `/p/${key}?v=${shown?.n}` : `/p/${key}?v=${shown?.n}&with=${previous?.n}`,
   );
   const src = $derived(a ? frameUrl(a, shown) + (page.url.hash || savedView(localStorage, a.id)) : '');
+  // A phone shows no PDF inside a page: the frame would stay empty, with the file in another app.
+  const elsewhere = $derived(/\.pdf(#|$)/i.test(src) && !navigator.pdfViewerEnabled);
   let frame = $state<HTMLIFrameElement>();
 
   const listed = $derived(library.items.find((x) => x.id === a?.id) ?? a);
@@ -128,6 +130,10 @@
     <EmptyState icon="search" title={m.missing_title()} description={m.missing_description()} />
   {:else if a && other && shown}
     <VersionCompare {a} before={other.n < shown.n ? other : shown} after={other.n < shown.n ? shown : other} />
+  {:else if a && elsewhere}
+    <EmptyState icon="book" title={a.title}>
+      {#snippet action()}<Button variant="primary" as="a" href={src} target="_blank">{m.pdf_open()}</Button>{/snippet}
+    </EmptyState>
   {:else if a}
     <iframe bind:this={frame} {src} title={a.title} allow="autoplay *; clipboard-read; clipboard-write *; fullscreen *; microphone" onload={(e) => openOutside(e.currentTarget as HTMLIFrameElement)}></iframe>
   {:else}
